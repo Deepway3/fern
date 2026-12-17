@@ -45,6 +45,10 @@ impl CalendarView {
     pub(super) fn month_grid_weeks(&self, cx: &App) -> Vec<[NaiveDate; 7]> {
         match self.mode {
             CalendarMode::MultiWeek(n) => calendar::weeks_from(self.anchor, n as usize, cx),
+            CalendarMode::Month => self.month_grid_start.map_or_else(
+                || calendar::month_weeks(self.month, cx),
+                |(first, count)| calendar::weeks_from(first, count, cx),
+            ),
             _ => calendar::month_weeks(self.month, cx),
         }
     }
@@ -155,7 +159,11 @@ impl CalendarView {
             CalendarMode::Month | CalendarMode::MultiWeek(_) => {
                 let weeks = self.month_grid_weeks(cx);
                 match weeks.first().zip(weeks.last()) {
-                    Some((first, last)) => ReloadWindow::Grid(first[0], last[6]),
+                    Some((first, last)) => {
+                        // Include departing rows while an animated transition is in progress.
+                        let (before, after) = self.grid_motion.as_ref().map_or((0, 0), |motion| motion.padding());
+                        ReloadWindow::Grid(first[0] - chrono::Duration::days(before * 7), last[6] + chrono::Duration::days(after * 7))
+                    },
                     None => ReloadWindow::Grid(self.month, self.month),
                 }
             }
@@ -414,15 +422,6 @@ impl CalendarView {
     }
 
     pub(super) fn shift(&mut self, delta: i32, cx: &mut Context<Self>) {
-        self.shift_with_grid_step(delta, false, cx);
-    }
-
-    /// The grid wheel advances a single week in Multi-Week; toolbar arrows keep paging.
-    pub(super) fn shift_grid(&mut self, delta: i32, cx: &mut Context<Self>) {
-        self.shift_with_grid_step(delta, true, cx);
-    }
-
-    fn shift_with_grid_step(&mut self, delta: i32, single_week: bool, cx: &mut Context<Self>) {
         if !self.can_shift(delta) || !self.finish_task_before_navigation(cx) {
             return;
         }
@@ -431,6 +430,8 @@ impl CalendarView {
             self.navigate_year(january, cx);
             return;
         }
+        self.month_grid_start = None;
+        self.grid_motion = None;
         self.selected_day = None;
         self.sidebar_month = None;
         self.year_day = None;
@@ -444,7 +445,6 @@ impl CalendarView {
                 let step = match mode {
                     CalendarMode::Day => 1,
                     CalendarMode::MultiDay(n) => n as i64,
-                    CalendarMode::MultiWeek(_) if single_week => 7,
                     CalendarMode::MultiWeek(n) => 7 * n as i64,
                     _ => 7,
                 };
@@ -452,6 +452,42 @@ impl CalendarView {
                 self.month = calendar::month_start(self.anchor);
             }
         }
+        self.card = None;
+        self.reload_if_needed(cx);
+    }
+
+    /// One week per wheel step, without changing Month/Multi-Week mode or viewport height.
+    pub(super) fn shift_grid(&mut self, delta: i32, cx: &mut Context<Self>) {
+        if !matches!(self.mode, CalendarMode::Month | CalendarMode::MultiWeek(_))
+            || delta == 0 || !self.finish_task_before_navigation(cx)
+        {
+            return;
+        }
+        let weeks = self.month_grid_weeks(cx);
+        let Some(first) = weeks.first().map(|week| week[0]) else { return };
+        let count = weeks.len();
+        let delta = i64::from(delta.signum());
+        let next = first + chrono::Duration::days(delta * 7);
+        let now = cx.background_executor().now();
+        let offset = self.grid_motion.as_ref().map_or(0., |motion| motion.offset(now));
+        self.grid_motion = if cx.reduce_motion() {
+            None
+        } else {
+            // Retarget from the current visual position when the wheel is used rapidly.
+            Some(super::month_grid::GridMotion::new((offset - delta as f32).clamp(-6., 6.), now))
+        };
+        if self.mode == CalendarMode::Month {
+            self.month_grid_start = Some((next, count));
+            self.anchor = next;
+            self.month = calendar::month_start(next + chrono::Duration::days((count / 2 * 7 + 3) as i64));
+        } else {
+            self.anchor += chrono::Duration::days(delta * 7);
+            self.month = calendar::month_start(self.anchor);
+        }
+        self.selected_day = None;
+        self.sidebar_month = None;
+        self.year_day = None;
+        self.open_event = None;
         self.card = None;
         self.reload_if_needed(cx);
     }
@@ -466,6 +502,8 @@ impl CalendarView {
             return;
         }
         let prev_mode = self.mode;
+        self.month_grid_start = None;
+        self.grid_motion = None;
         self.mode = mode;
         if prev_mode == CalendarMode::Year
             && mode != CalendarMode::Year
@@ -490,6 +528,15 @@ impl CalendarView {
             CalendarMode::MultiWeek(weeks) => self.multi_weeks = weeks,
             _ => {}
         }
+        for (key, value) in [
+            ("calendar_last_mode", mode.setting_name().to_owned()),
+            ("calendar_last_multi_days", self.multi_days.to_string()),
+            ("calendar_last_multi_weeks", self.multi_weeks.to_string()),
+        ] {
+            if let Err(err) = self.store.set_setting(key, &value) {
+                desktop_common::logging::log_error("calendar_ui", format!("failed to save calendar view: {err:#}"));
+            }
+        }
         if (mode.is_timed() || matches!(mode, CalendarMode::MultiWeek(_))) && calendar::month_start(self.anchor) != self.month {
             self.anchor = self.month;
         }
@@ -501,6 +548,8 @@ impl CalendarView {
         if !self.finish_task_before_navigation(cx) {
             return;
         }
+        self.month_grid_start = None;
+        self.grid_motion = None;
         let today = Local::now().date_naive();
         if self.mode == CalendarMode::Year {
             self.anchor = calendar_year::clamp_year_day(today);
@@ -521,6 +570,8 @@ impl CalendarView {
         if !self.finish_task_before_navigation(cx) {
             return;
         }
+        self.month_grid_start = None;
+        self.grid_motion = None;
         let today = Local::now().date_naive();
         let first = NaiveDate::from_ymd_opt(year, month, 1).unwrap_or(self.month);
         let target = if today.year() == year && today.month() == month { today } else { first };
@@ -539,13 +590,18 @@ impl CalendarView {
         if !self.finish_task_before_navigation(cx) {
             return;
         }
+        self.grid_motion = None;
+        let in_rolling_month = self.mode == CalendarMode::Month && self.month_grid_start.is_some_and(|(first, count)| {
+            day >= first && day < first + chrono::Duration::days((count * 7) as i64)
+        });
+        if !in_rolling_month { self.month_grid_start = None; }
         let day = if self.mode == CalendarMode::Year {
             let day = calendar_year::clamp_year_day(day);
             self.month = NaiveDate::from_ymd_opt(day.year(), 1, 1).unwrap_or(self.month);
             self.year_scroll = calendar_year::YearScroll::default();
             day
         } else {
-            self.month = calendar::month_start(day);
+            if !in_rolling_month { self.month = calendar::month_start(day); }
             day
         };
         self.selected_day = Some(day);
@@ -560,7 +616,10 @@ impl CalendarView {
     pub(super) fn new_task_day(&self, today: NaiveDate, cx: &App) -> NaiveDate {
         use chrono::Duration;
         let (start, end) = match self.mode {
-            CalendarMode::Month => (self.month, calendar::add_months(self.month, 1).pred_opt().unwrap_or(self.month)),
+            CalendarMode::Month => self.month_grid_start.map_or_else(
+                || (self.month, calendar::add_months(self.month, 1).pred_opt().unwrap_or(self.month)),
+                |(first, count)| (first, first + Duration::days((count * 7 - 1) as i64)),
+            ),
             CalendarMode::Year => {
                 (self.month, calendar::add_months(self.month, 12).pred_opt().unwrap_or(self.month))
             }

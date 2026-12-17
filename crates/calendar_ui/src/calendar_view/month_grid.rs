@@ -1,6 +1,8 @@
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::time::Duration;
+use web_time::Instant;
 
 use chrono::{Datelike, Local, NaiveDate};
 use fern_core::Task;
@@ -26,6 +28,30 @@ pub(super) const DAY_ITEM_GAP: f32 = 2.;
 const DAY_TOP_PADDING: f32 = 4.;
 /// The week-number column of the month grid.
 pub(super) const WEEK_NUMBER_WIDTH: f32 = 32.;
+
+const GRID_SCROLL_DURATION: Duration = Duration::from_millis(180);
+
+/// Visual offset in weeks, relative to the already committed destination grid.
+pub(super) struct GridMotion {
+    from: f32,
+    started: Instant,
+}
+
+impl GridMotion {
+    pub(super) fn new(from: f32, started: Instant) -> Self {
+        Self { from, started }
+    }
+
+    pub(super) fn offset(&self, now: Instant) -> f32 {
+        let progress = (now.saturating_duration_since(self.started).as_secs_f32()
+            / GRID_SCROLL_DURATION.as_secs_f32()).clamp(0., 1.);
+        self.from * (1. - progress).powi(3)
+    }
+
+    pub(super) fn padding(&self) -> (i64, i64) {
+        ((-self.from).ceil().max(0.) as i64, self.from.ceil().max(0.) as i64)
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct BarEdges {
@@ -1040,9 +1066,24 @@ impl CalendarView {
         self.shift_grid(if delta.y < px(0.) { 1 } else { -1 }, cx);
     }
 
-    pub(super) fn render_month_grid(&self, today: NaiveDate, has_horizon_banner: bool, window: &Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_month_grid(&mut self, today: NaiveDate, has_horizon_banner: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let colors = cx.theme().colors();
-        let shown_weeks = self.month_grid_weeks(cx);
+        let mut shown_weeks = self.month_grid_weeks(cx);
+        let row_count = shown_weeks.len().max(1);
+        let now = cx.background_executor().now();
+        let offset = self.grid_motion.as_ref().map_or(0., |motion| motion.offset(now));
+        let animated = !cx.reduce_motion() && offset.abs() > 0.001;
+        let first_index = if animated { offset.floor() as i64 } else { 0 };
+        if animated {
+            window.request_animation_frame();
+            if let Some(first) = shown_weeks.first() {
+                let start = first[0] + chrono::Duration::days(first_index * 7);
+                let end_index = (offset + row_count as f32).ceil() as i64;
+                shown_weeks = calendar::weeks_from(start, (end_index - first_index) as usize, cx);
+            }
+        } else {
+            self.grid_motion = None;
+        }
         let buckets = shown_weeks
             .first()
             .zip(shown_weeks.last())
@@ -1052,7 +1093,8 @@ impl CalendarView {
             - crate::title_bar::header_inset(window, cx)
             - crate::title_bar::frame_vertical_inset(window)
             - px(CALENDAR_HEADER_HEIGHT + WEEKDAY_HEADER_HEIGHT + banner_height + 1.);
-        let slots = day_item_slots(grid_height / shown_weeks.len().max(1) as f32);
+        let row_height = grid_height.max(px(0.)) / row_count as f32;
+        let slots = day_item_slots(row_height);
         let lane_top_offset = DAY_TOP_PADDING + DAY_HEADER_HEIGHT + DAY_ITEM_GAP;
         v_flex()
             .on_scroll_wheel(cx.listener(Self::scroll_month_grid))
@@ -1060,7 +1102,8 @@ impl CalendarView {
             .min_h_0()
             .border_t_1()
             .border_color(colors.border_variant)
-            .children(shown_weeks.into_iter().map(|week| {
+            .when(animated, |el| el.relative().overflow_hidden())
+            .children(shown_weeks.into_iter().enumerate().map(|(index, week)| {
                 let visible_days: Vec<NaiveDate> = week
                     .into_iter()
                     .filter(|d| self.options.shows_day(*d))
@@ -1137,6 +1180,10 @@ impl CalendarView {
                     .flex_1()
                     .items_stretch()
                     .min_h_0()
+                    .when(animated, |el| {
+                        let top = row_height * (first_index as f32 + index as f32 - offset);
+                        el.absolute().left_0().right_0().top(top).h(row_height).flex_none()
+                    })
                     // Settings → Show Week Numbers: "W42" before each week, as in the original.
                     .when(calendar::week_numbers(cx), |el| {
                         el.child(

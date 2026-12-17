@@ -2558,7 +2558,7 @@ fn custom_multi_week_grid_uses_available_height_and_wheel(cx: &mut TestAppContex
         store.set_due(task.id, Some(day), None).unwrap();
         ids.push(task.id);
     }
-    cx.update(theme::init);
+    cx.update(|cx| { theme::init(cx); cx.set_reduce_motion(true); });
     let anchor = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
     let (view, cx) = cx.add_window_view(|window, cx| {
         let mut view = CalendarView::new(store.clone(), window, cx);
@@ -2598,9 +2598,9 @@ fn custom_multi_week_grid_uses_available_height_and_wheel(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn custom_month_grid_wheel_navigates_months(cx: &mut TestAppContext) {
+fn custom_month_grid_wheel_navigates_weeks(cx: &mut TestAppContext) {
     let store = Rc::new(Store::open_in_memory().unwrap());
-    cx.update(theme::init);
+    cx.update(|cx| { theme::init(cx); cx.set_reduce_motion(true); });
     let month = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
     let (view, cx) = cx.add_window_view(|window, cx| {
         let mut view = CalendarView::new(store, window, cx);
@@ -2613,7 +2613,11 @@ fn custom_month_grid_wheel_navigates_months(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let position = cx.debug_bounds("calendar-day-2026-12-15").unwrap().center();
     cx.simulate_mouse_move(position, None, Modifiers::default());
-    for (amount, expected) in [(-1., NaiveDate::from_ymd_opt(2027, 1, 1).unwrap()), (1., month)] {
+    let (first, count) = cx.update(|_, cx| {
+        let weeks = view.read(cx).month_grid_weeks(cx);
+        (weeks[0][0], weeks.len())
+    });
+    for (amount, expected) in [(-1., first + chrono::Duration::days(7)), (1., first)] {
         cx.simulate_event(ScrollWheelEvent {
             position,
             delta: ScrollDelta::Lines(point(0., amount)),
@@ -2621,8 +2625,50 @@ fn custom_month_grid_wheel_navigates_months(cx: &mut TestAppContext) {
             touch_phase: TouchPhase::Moved,
         });
         cx.update(|_, cx| {
-            assert_eq!(view.read(cx).month, expected);
-            assert_eq!(view.read(cx).mode, CalendarMode::Month);
+            let v = view.read(cx);
+            let weeks = v.month_grid_weeks(cx);
+            assert_eq!(weeks[0][0], expected);
+            assert_eq!(weeks.len(), count);
+            assert_eq!(v.mode, CalendarMode::Month);
+            assert!(v.grid_motion.is_none());
         });
+    }
+}
+
+
+#[gpui::test]
+fn custom_calendar_mode_and_week_count_survive_new_view(cx: &mut TestAppContext) {
+    let store = Rc::new(Store::open_in_memory().unwrap());
+    cx.update(theme::init);
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let mut view = CalendarView::new(store.clone(), window, cx);
+        view.set_mode(CalendarMode::MultiWeek(3), cx);
+        view
+    });
+    let (reopened, cx) = cx.add_window_view(|window, cx| CalendarView::new(store.clone(), window, cx));
+    cx.update(|_, cx| {
+        let v = reopened.read(cx);
+        assert_eq!(v.mode, CalendarMode::MultiWeek(3));
+        assert_eq!(v.multi_weeks, 3);
+        assert_eq!(v.month_grid_weeks(cx).len(), 3);
+    });
+    cx.update(|_, cx| reopened.update(cx, |v, cx| v.set_mode(CalendarMode::Month, cx)));
+    assert_eq!(CalendarMode::restore(&store), (CalendarMode::Month, 3, 3));
+    store.set_setting("calendar_last_mode", "multi-week").unwrap();
+    store.set_setting("calendar_last_multi_weeks", "99").unwrap();
+    assert_eq!(CalendarMode::restore(&store), (CalendarMode::MultiWeek(5), 3, 5));
+}
+
+#[test]
+fn custom_grid_motion_moves_smoothly_and_keeps_departing_rows() {
+    use std::time::Duration;
+    let now = web_time::Instant::now();
+    for direction in [-1., 1.] {
+        let motion = month_grid::GridMotion::new(direction, now);
+        assert_eq!(motion.offset(now), direction);
+        let middle = motion.offset(now + Duration::from_millis(90));
+        assert!(middle.abs() > 0. && middle.abs() < 1.);
+        assert_eq!(motion.offset(now + Duration::from_millis(180)), 0.);
+        assert_eq!(motion.padding(), if direction < 0. { (1, 0) } else { (0, 1) });
     }
 }

@@ -71,6 +71,37 @@ pub enum CalendarMode {
 }
 
 impl CalendarMode {
+    fn restore(store: &Store) -> (Self, u8, u8) {
+        let count = |key: &str, min: u8, max: u8, default: u8| {
+            store.setting(key).ok().flatten().and_then(|s| s.parse::<u8>().ok())
+                .filter(|n| (min..=max).contains(n)).unwrap_or(default)
+        };
+        let days = count("calendar_last_multi_days", 1, 14, 3);
+        let weeks = count("calendar_last_multi_weeks", 2, 6, 5);
+        let mode = match store.setting("calendar_last_mode").ok().flatten().as_deref() {
+            Some("day") => Self::Day,
+            Some("week") => Self::Week,
+            Some("multi-day") => Self::MultiDay(days),
+            Some("multi-week") => Self::MultiWeek(weeks),
+            Some("agenda") => Self::Agenda,
+            Some("year") => Self::Year,
+            _ => Self::Month,
+        };
+        (mode, days, weeks)
+    }
+
+    fn setting_name(self) -> &'static str {
+        match self {
+            Self::Day => "day",
+            Self::Week => "week",
+            Self::Month => "month",
+            Self::MultiDay(_) => "multi-day",
+            Self::MultiWeek(_) => "multi-week",
+            Self::Agenda => "agenda",
+            Self::Year => "year",
+        }
+    }
+
     /// Whether the days are drawn on the hour axis (all but Month and Agenda).
     pub fn is_timed(self) -> bool {
         !matches!(self, CalendarMode::Month | CalendarMode::Agenda | CalendarMode::Year | CalendarMode::MultiWeek(_))
@@ -98,6 +129,9 @@ pub struct CalendarView {
     /// The counts last chosen in the mode menu.
     multi_days: u8,
     multi_weeks: u8,
+    /// A rolling month viewport, set only by wheel navigation.
+    month_grid_start: Option<(NaiveDate, usize)>,
+    grid_motion: Option<month_grid::GridMotion>,
     tasks: Vec<Task>,
     /// The Agenda's days, from today (or the shown month's first day, when later) a year on.
     agenda: Vec<(NaiveDate, Vec<fern_core::agenda::AgendaItem>)>,
@@ -250,11 +284,16 @@ impl CalendarView {
             this.navigate_card(*id, cx);
         })
         .detach();
+        let (mode, multi_days, multi_weeks) = CalendarMode::restore(&store);
         let mut this = Self {
             sidebar_open: store.setting("calendar_sidebar").ok().flatten().as_deref() == Some("1"),
             store,
-            mode: CalendarMode::Month,
-            month: calendar::month_start(today),
+            mode,
+            month: if mode == CalendarMode::Year {
+                NaiveDate::from_ymd_opt(today.year(), 1, 1).unwrap_or(today)
+            } else {
+                calendar::month_start(today)
+            },
             anchor: today,
             selected_day: None,
             sidebar_month: None,
@@ -264,8 +303,10 @@ impl CalendarView {
             saved_hint: None,
             mode_menu_open: false,
             focus_handle: cx.focus_handle(),
-            multi_days: 3,
-            multi_weeks: 5,
+            multi_days,
+            multi_weeks,
+            month_grid_start: None,
+            grid_motion: None,
             tasks: Vec::new(),
             agenda: Vec::new(),
             countdowns: Vec::new(),
