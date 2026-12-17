@@ -34,6 +34,7 @@ impl LabelSize {
 pub struct Label {
     text: SharedString,
     size: LabelSize,
+    pixel_size: Option<Pixels>,
     color: Color,
     weight: Option<FontWeight>,
     strikethrough: bool,
@@ -46,6 +47,7 @@ impl Label {
         Self {
             text: text.into(),
             size: LabelSize::default(),
+            pixel_size: None,
             color: Color::Default,
             weight: None,
             strikethrough: false,
@@ -56,6 +58,13 @@ impl Label {
 
     pub fn size(mut self, size: LabelSize) -> Self {
         self.size = size;
+        self.pixel_size = None;
+        self
+    }
+
+    /// Override the preset size without changing other labels.
+    pub fn pixel_size(mut self, size: Pixels) -> Self {
+        self.pixel_size = Some(size);
         self
     }
 
@@ -89,7 +98,7 @@ impl Label {
 impl RenderOnce for Label {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         div()
-            .text_size(self.size.pixels())
+            .text_size(self.pixel_size.unwrap_or_else(|| self.size.pixels()))
             .text_color(self.color.color(cx))
             .when_some(self.weight, |el, weight| el.font_weight(weight))
             .when(self.strikethrough, |el| el.line_through())

@@ -124,7 +124,7 @@ impl Render for DraggedDeadline {
             .bg(theme.colors().elevated_surface_background)
             .shadow_md()
             .child(Icon::new(IconName::Target).size(IconSize::XSmall).color(Color::Warning))
-            .child(Label::new(self.title.clone()).size(LabelSize::Small))
+            .child(Label::new(self.title.clone()).pixel_size(px(13.)))
     }
 }
 
@@ -417,10 +417,10 @@ impl CalendarView {
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .child(Label::new(habit.name.clone()).size(LabelSize::Small).truncate()),
+                                    .child(Label::new(habit.name.clone()).pixel_size(px(13.)).truncate()),
                             )
                             .when_some(time_badge, |el, t| {
-                                el.child(Label::new(t).size(LabelSize::Small).color(Color::Muted))
+                                el.child(Label::new(t).pixel_size(px(13.)).color(Color::Muted))
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
@@ -455,10 +455,10 @@ impl CalendarView {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(Label::new(session.title.clone()).size(LabelSize::Small).color(Color::Muted).truncate()),
+                            .child(Label::new(session.title.clone()).pixel_size(px(13.)).color(Color::Muted).truncate()),
                     )
                     .when_some(start, |el, start| {
-                        el.child(Label::new(calendar::format_time(start, strings, cx)).size(LabelSize::Small).color(Color::Muted))
+                        el.child(Label::new(calendar::format_time(start, strings, cx)).pixel_size(px(13.)).color(Color::Muted))
                     })
                     .into_any_element(),
             );
@@ -473,7 +473,7 @@ impl CalendarView {
             items.push(
                 bar(tint)
                     .child(div().size(px(6.)).flex_none().rounded_full().bg(tint))
-                    .child(Label::new(countdown.name.clone()).size(LabelSize::Small).truncate())
+                    .child(Label::new(countdown.name.clone()).pixel_size(px(13.)).truncate())
                     .into_any_element(),
             );
         }
@@ -519,9 +519,9 @@ impl CalendarView {
             .bg(event.color.opacity(0.18))
             .when(!edges.continues_left, |el| el.border_l_2().border_color(event.color))
             .when_some(event.start_time.filter(|_| event.start == date), |el, time| {
-                el.child(Label::new(calendar::format_time(time, strings, cx)).size(LabelSize::Small).color(Color::Muted))
+                el.child(Label::new(calendar::format_time(time, strings, cx)).pixel_size(px(13.)).color(Color::Muted))
             })
-            .child(div().flex_1().min_w_0().child(Label::new(event.title).size(LabelSize::Small).truncate()))
+            .child(div().flex_1().min_w_0().child(Label::new(event.title).pixel_size(px(13.)).truncate()))
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 this.open_event = if this.open_event.as_ref() == Some(&key) { None } else { Some(key.clone()) };
@@ -676,7 +676,7 @@ impl CalendarView {
                                 .rounded(px(4.))
                                 .cursor_pointer()
                                 .hover(|s| s.bg(theme.colors().element_hover))
-                                .child(Label::new(format!("+{hidden}")).size(LabelSize::Small).color(Color::Accent))
+                                .child(Label::new(format!("+{hidden}")).pixel_size(px(13.)).color(Color::Accent))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
                                     this.anchor = date;
@@ -750,7 +750,7 @@ impl CalendarView {
                     .when(done, |el| el.line_through())
                     .child(
                         Label::new(title)
-                            .size(LabelSize::Small)
+                            .pixel_size(px(13.))
                             .color(if done { Color::Muted } else { fg })
                             .truncate(),
                     ),
@@ -908,7 +908,7 @@ impl CalendarView {
                     .when(done, |el| el.line_through())
                     .child(
                         Label::new(title)
-                            .size(LabelSize::Small)
+                            .pixel_size(px(13.))
                             .color(if done { Color::Muted } else { Color::Default })
                             .truncate(),
                     ),
@@ -1195,7 +1195,7 @@ impl CalendarView {
                                 .justify_center()
                                 .child(
                                     Label::new(format!("W{}", calendar::week_number(&week)))
-                                        .size(LabelSize::Small)
+                                        .pixel_size(px(13.))
                                         .color(Color::Muted),
                                 ),
                         )

@@ -20,7 +20,7 @@ Current custom base: upstream v0.4.2 (`81f71bf8b23d2d27d3ba40ffa9db3600117af820`
 | F03 | Persist last calendar mode and multi-week/multi-day counts per profile. |
 | F04 | Scroll by one week in both Month and Multi-Week. Toolbar paging is unchanged. |
 | F05 | Smooth 180 ms grid transition; respects reduced-motion preference. |
-| F06 | Calendar grid labels increased from 11 to 12 px. |
+| F06 | Calendar grid labels increased from 11 to 13 px. Existing 18 px bar height and 2 px gap are preserved. |
 | F07 | Disable the upstream application updater in Custom builds, including manual checks/install. Cloud sync remains independent. |
 
 ## Build and installation
