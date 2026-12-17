@@ -316,7 +316,7 @@ impl Theme {
                 avatar_icon,
                 lists_background: lists,
                 lists_border,
-                list_text: list_ink.opacity(if dark { 0.90 } else { 1. }),
+                list_text: list_ink,
                 list_text_muted: list_ink.opacity(list_muted_opacity),
                 list_count: if !dark && preset.gradient.is_some() { list_ink } else { list_ink.opacity(list_muted_opacity) },
                 list_hover,
@@ -332,7 +332,8 @@ impl Theme {
                 element_selected: background.blend(selected),
                 ghost_element_hover: hover,
                 ghost_element_selected: ghost_selected,
-                text: if dark { background.blend(ink.opacity(0.90)) } else { ink },
+                // Primary text uses full-strength ink; secondary text retains its muted token.
+                text: ink,
                 text_muted,
                 text_placeholder: text_muted,
                 text_accent: readable_accent_on(
@@ -457,6 +458,9 @@ mod tests {
             assert!(std::ptr::eq(ThemePreset::resolve(preset.is_dark(), Some(preset.id)), preset));
             let theme = Theme::from_preset(preset);
             let colors = theme.colors();
+            if preset.is_dark() {
+                assert_eq!(colors.text, white(), "primary text {}", preset.id);
+            }
             assert!(contrast(colors.text_accent, colors.background) >= 4.49, "{}", preset.id);
             assert!(contrast(colors.text_accent, colors.surface_background) >= 4.49, "{}", preset.id);
             assert!(

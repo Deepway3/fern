@@ -1224,6 +1224,7 @@ impl TodoView {
                                     .self_start()
                                     .relative()
                                     .when(done || wont_do, |el| el.text_color(theme.colors().text_muted))
+                                    .when(!done && !wont_do, |el| el.font_weight(FontWeight::MEDIUM))
                                     .child(if !fern_core::title_links::links(&task.title).is_empty() {
                                         let view = cx.entity().downgrade();
                                         desktop_common::title_links::render(
