@@ -497,9 +497,7 @@ impl CalendarView {
             .when_some(event.start_time.filter(|_| event.start == date), |el, time| {
                 el.child(Label::new(calendar::format_time(time, strings, cx)).size(LabelSize::XSmall).color(Color::Muted))
             })
-            .child(div().flex_1().min_w_0().child(
-                Label::new(event.title).size(LabelSize::Small).weight(FontWeight::MEDIUM).truncate(),
-            ))
+            .child(div().flex_1().min_w_0().child(Label::new(event.title).size(LabelSize::XSmall).truncate()))
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 this.open_event = if this.open_event.as_ref() == Some(&key) { None } else { Some(key.clone()) };
@@ -885,8 +883,7 @@ impl CalendarView {
                     .when(done, |el| el.line_through())
                     .child(
                         Label::new(title)
-                            .size(LabelSize::Small)
-                            .weight(if done { FontWeight::NORMAL } else { FontWeight::MEDIUM })
+                            .size(LabelSize::XSmall)
                             .color(if done { Color::Muted } else { Color::Default })
                             .truncate(),
                     ),
