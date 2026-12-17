@@ -1,8 +1,13 @@
 name: Fern custom Windows build
 on:
   push:
-    branches: [calendar-custom-0.4.2]
+    branches: [custom]
+    paths-ignore:
+      - CUSTOM.md
   workflow_dispatch:
+concurrency:
+  group: fern-custom-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 env:
@@ -33,6 +38,6 @@ jobs:
           (Get-FileHash dist/fern.exe -Algorithm SHA256).Hash | Set-Content dist/SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Fern-0.4.2-custom-Windows
+          name: Fern-Custom-Windows
           path: dist/
           if-no-files-found: error

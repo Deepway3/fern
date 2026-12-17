@@ -66,9 +66,12 @@ pub fn set_before_restart_hook(hook: impl Fn(&mut App) + 'static, cx: &mut App) 
     cx.set_global(BeforeRestartHook(Rc::new(hook)));
 }
 
-/// Starts the checks, unless this is a development build.
+/// Custom builds must never replace themselves with an official upstream release.
+const CUSTOM_BUILD: bool = true;
+
+/// Starts the checks, unless this is a development or custom build.
 pub fn init(store: Rc<Store>, cx: &mut App) {
-    let install = Install::current();
+    let install = if CUSTOM_BUILD { None } else { Install::current() };
     if let Some(install_for_cleanup) = install.clone() {
         let bg = cx.background_executor().clone();
         cx.background_executor()
@@ -78,7 +81,7 @@ pub fn init(store: Rc<Store>, cx: &mut App) {
             .detach();
     }
     let updater = cx.new(|cx| {
-        let automatic = store.setting(SETTING).ok().flatten().as_deref() != Some("off");
+        let automatic = install.is_some() && store.setting(SETTING).ok().flatten().as_deref() != Some("off");
         let mut updater = Updater {
             store,
             install,
