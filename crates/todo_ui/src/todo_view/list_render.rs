@@ -618,6 +618,11 @@ impl TodoView {
                     GroupBy::Custom => {
                         task_rows::build_rows(&tasks, collapsed_tasks, collapsed_sections, true)
                     }
+                    GroupBy::List if matches!(self.view, View::Tag(_)) => {
+                        let tree = fern_core::ListTree::build(&self.lists);
+                        let lists: Vec<(Id, String)> = self.lists.iter().map(|l| (l.id, tree.path_label(l.id, " / "))).collect();
+                        task_rows::tag_project_rows(&tasks, &lists, collapsed_tasks, strings)
+                    }
                     group => {
                         let tree = fern_core::ListTree::build(&self.lists);
                         let lists: Vec<(Id, String)> = self

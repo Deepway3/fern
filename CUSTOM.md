@@ -22,6 +22,10 @@ Current custom base: upstream v0.4.2 (`81f71bf8b23d2d27d3ba40ffa9db3600117af820`
 | F05 | Smooth 180 ms grid transition; respects reduced-motion preference. |
 | F06 | Calendar grid labels increased from 11 to 13 px. Existing 18 px bar height and 2 px gap are preserved. |
 | F07 | Disable the upstream application updater in Custom builds, including manual checks/install. Cloud sync remains independent. |
+| F10 | Shared custom color wheel, brightness and HEX/RGB preview for projects and tags; retains existing palette and stored colors. |
+| F11 | Tag views grouped by project preserve hierarchy and manual order among matching tasks. |
+
+F08 (calendar performance) and F09 (general list drag-and-drop) are deferred by the owner.
 
 ## Build and installation
 

@@ -540,6 +540,40 @@ pub fn grouped_rows_in_with(
     rows
 }
 
+/// Tag view grouped by project: preserve the manual order and tree among matching tasks.
+pub fn tag_project_rows(tasks: &[Task], lists: &[(Id, String)], collapsed_tasks: &HashSet<Id>, strings: &Strings) -> Vec<Row> {
+    let mut groups: HashMap<Option<Id>, Vec<Task>> = HashMap::new();
+    for task in tasks { groups.entry(task.list_id).or_default().push(task.clone()); }
+    let mut rows = Vec::new();
+    let mut completed = Vec::new();
+    let mut ordered: Vec<(Option<Id>, String)> = vec![(None, strings.inbox.to_owned())];
+    ordered.extend(lists.iter().map(|(id,name)| (Some(*id),name.clone())));
+    let known: HashSet<_> = ordered.iter().map(|(id,_)| *id).collect();
+    let mut unknown: Vec<_> = groups.keys().copied().filter(|id| !known.contains(id)).collect();
+    unknown.sort();
+    ordered.extend(unknown.into_iter().map(|id| (id, strings.inbox.to_owned())));
+    for (id,label) in ordered {
+        let Some(items)=groups.remove(&id) else {continue};
+        let by_id: HashMap<Id,usize> = items.iter().enumerate().map(|(i,t)|(t.id,i)).collect();
+        let mut visible=Vec::new();
+        for (i,task) in items.iter().enumerate() {
+            if task.is_completed() && nearest_open_ancestor(&items,&by_id,i).is_none() {
+                completed.push(task.clone());
+            } else {visible.push(task.clone());}
+        }
+        if !visible.is_empty() {
+            let count=visible.iter().filter(|t| !t.is_completed()).count();
+            rows.push(Row::Day {label,count,drop:Some(DropTarget::List(id))});
+            rows.extend(build_rows(&visible,collapsed_tasks,&HashSet::new(),false));
+        }
+    }
+    if !completed.is_empty() {
+        rows.push(Row::Day {label:strings.group_completed.to_owned(),count:completed.len(),drop:Some(DropTarget::Complete)});
+        rows.extend(build_rows(&completed,collapsed_tasks,&HashSet::new(),false));
+    }
+    rows
+}
+
 /// Rows of a list with sections: tasks without a section first, then each section (even an
 /// empty one, so it shows as a kanban column), then completed tasks. Subtasks stay nested.
 pub fn section_rows(tasks: &[Task], sections: &[ListSection], collapsed_tasks: &HashSet<Id>, strings: &Strings) -> Vec<Row> {

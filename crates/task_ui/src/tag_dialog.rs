@@ -106,6 +106,8 @@ pub struct TagDialog {
     tags: Vec<fern_core::Tag>,
     name: Entity<TextInput>,
     color: Option<String>,
+    custom_color: Entity<crate::custom_color::CustomColorPicker>,
+    custom_color_open: bool,
     parent: Option<String>,
     parent_open: bool,
     error: Option<String>,
@@ -127,7 +129,13 @@ impl TagDialog {
             }
             input
         });
+        let custom_color = cx.new(|cx| crate::custom_color::CustomColorPicker::new(tag.as_ref().and_then(|t| t.color.as_deref()), cx));
         let subscriptions = vec![
+            cx.subscribe(&custom_color, |this, _, event: &crate::custom_color::ColorChanged, cx| {
+                this.color = event.0.clone();
+                cx.notify();
+            }),
+            cx.observe(&custom_color, |_, _, cx| cx.notify()),
             cx.subscribe(&name, |this, _, _: &Submitted, cx| this.save(cx)),
             cx.subscribe(&name, |_, _, _: &Cancelled, cx| cx.emit(TagEvent::Closed)),
             cx.subscribe(&name, |this, _, _: &Changed, cx| {
@@ -138,6 +146,8 @@ impl TagDialog {
         window.focus(&name.focus_handle(cx), cx);
         Self {
             color: tag.as_ref().and_then(|t| t.color.clone()),
+            custom_color,
+            custom_color_open: false,
             parent: tag.as_ref().map_or(parent, |t| t.parent.clone()),
             store,
             editing,
@@ -151,7 +161,7 @@ impl TagDialog {
 
     fn save(&mut self, cx: &mut Context<Self>) {
         let name = self.name.read(cx).text().trim().trim_start_matches('#').trim().to_owned();
-        if name.is_empty() {
+        if name.is_empty() || (self.custom_color_open && !self.custom_color.read(cx).valid(cx)) {
             return;
         }
         let result = match &self.editing {
@@ -253,6 +263,7 @@ impl Render for TagDialog {
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.color = value.map(str::to_owned);
+                        this.custom_color.update(cx, |picker, cx| picker.set_color(value, cx));
                         cx.notify();
                     }))
             })
@@ -273,10 +284,21 @@ impl Render for TagDialog {
                     .child(div().flex_1().child(self.name.clone())),
             )
             .child(row(strings.tag_color, h_flex().gap(px(3.)).children(swatches).into_any_element()))
+            .child(row("HEX / RGB", h_flex().gap_2()
+                .child(Button::new("tag-custom-color", "Custom…").variant(ButtonVariant::Secondary).size(ButtonSize::Sm)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.custom_color_open = !this.custom_color_open;
+                        let color = this.color.clone();
+                        this.custom_color.update(cx, |picker, cx| picker.set_color(color.as_deref(), cx));
+                        cx.notify();
+                    })))
+                .child(Label::new(self.color.clone().unwrap_or_default()).size(LabelSize::Small))
+                .into_any_element()))
+            .when(self.custom_color_open, |el| el.child(div().pl(px(80.)).h(px(222.)).child(self.custom_color.clone())))
             .child(row(strings.parent_tag, parent_field.into_any_element()))
             .children(self.error.clone().map(|e| Label::new(e).size(LabelSize::Small).color(Color::Error)))
             .into_any_element();
-        let empty = self.name.read(cx).text().trim().is_empty();
+        let empty = self.name.read(cx).text().trim().is_empty() || (self.custom_color_open && !self.custom_color.read(cx).valid(cx));
         let view = cx.entity().downgrade();
         let close = move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
             view.update(cx, |_, cx| cx.emit(TagEvent::Closed)).ok();
@@ -293,7 +315,7 @@ impl Render for TagDialog {
             !empty,
             close,
             save,
-            286.,
+            if self.custom_color_open { 554. } else { 332. },
             cx,
         )
     }

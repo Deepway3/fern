@@ -70,6 +70,8 @@ pub struct ListDialog {
     /// The list being edited; `None` adds one.
     editing: Option<Id>,
     draft: ListDraft,
+    custom_color: Entity<crate::custom_color::CustomColorPicker>,
+    custom_color_open: bool,
     layout: Layout,
     name: Entity<TextInput>,
     lists: Vec<List>,
@@ -99,7 +101,13 @@ impl ListDialog {
             input
         });
         let emoji_search = cx.new(|cx| TextInput::new(Mode::SingleLine, strings.emoji_search, cx));
+        let custom_color = cx.new(|cx| crate::custom_color::CustomColorPicker::new(draft.color.as_deref(), cx));
         let subscriptions = vec![
+            cx.subscribe(&custom_color, |this, _, event: &crate::custom_color::ColorChanged, cx| {
+                this.draft.color = event.0.clone();
+                cx.notify();
+            }),
+            cx.observe(&custom_color, |_, _, cx| cx.notify()),
             cx.subscribe(&name, |this, _, _: &Submitted, cx| this.save(cx)),
             cx.subscribe(&name, |_, _, _: &Cancelled, cx| cx.emit(DialogEvent::Closed)),
             cx.subscribe(&name, |this, _, _: &Changed, cx| {
@@ -118,6 +126,8 @@ impl ListDialog {
             store,
             editing,
             draft,
+            custom_color,
+            custom_color_open: false,
             layout,
             name,
             open: None,
@@ -132,7 +142,7 @@ impl ListDialog {
 
     fn save(&mut self, cx: &mut Context<Self>) {
         self.draft.name = self.name.read(cx).text().trim().to_owned();
-        if self.draft.name.is_empty() {
+        if self.draft.name.is_empty() || (self.custom_color_open && !self.custom_color.read(cx).valid(cx)) {
             return;
         }
         let result = match self.editing {
@@ -494,7 +504,11 @@ impl Render for ListDialog {
                     None => Icon::new(IconName::Ban).size(IconSize::Small).color(Color::Muted)
                         .into_any_element(),
                 })
-                .on_click(cx.listener(move |this, _, _, cx| this.update(cx, |this| this.draft.color = value.map(str::to_owned))))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.draft.color = value.map(str::to_owned);
+                    this.custom_color.update(cx, |picker, cx| picker.set_color(value, cx));
+                    cx.notify();
+                }))
         };
         let layout = self.layout;
         let layout_button = |id: &'static str, icon: IconName, tip: &'static str, value: Layout| {
@@ -515,7 +529,7 @@ impl Render for ListDialog {
                 .tooltip(ui::Tooltip::text(tip))
                 .on_click(cx.listener(move |this, _, _, cx| this.update(cx, |this| this.layout = value)))
         };
-        let can_save = !self.name.read(cx).text().trim().is_empty();
+        let can_save = !self.name.read(cx).text().trim().is_empty() && (!self.custom_color_open || self.custom_color.read(cx).valid(cx));
         let icon_cell = div()
             .relative()
             .child(
@@ -571,6 +585,17 @@ impl Render for ListDialog {
                 ),
             )
             .child(row(strings.list_color, 48., h_flex().gap(px(4.)).children(swatches).into_any_element()))
+            .child(row("HEX / RGB", 30., h_flex().gap_2()
+                .child(Button::new("list-custom-color", "Custom…").variant(ButtonVariant::Secondary).size(ButtonSize::Sm)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.custom_color_open = !this.custom_color_open;
+                        let color = this.draft.color.clone();
+                        this.custom_color.update(cx, |picker, cx| picker.set_color(color.as_deref(), cx));
+                        cx.notify();
+                    })))
+                .child(Label::new(self.draft.color.clone().unwrap_or_default()).size(LabelSize::Small))
+                .into_any_element()))
+            .when(self.custom_color_open, |el| el.child(div().pl(px(120.)).h(px(222.)).child(self.custom_color.clone())))
             .child(row(
                 strings.list_view_type,
                 48.,
@@ -613,7 +638,7 @@ impl Render for ListDialog {
             .child(
                 Modal::new("list-dialog")
                     .width(px(742.))
-                    .height(px(423.))
+                    .height(px(if self.custom_color_open { 675. } else { 453. }))
                     .padding(px(0.))
                     .gap(px(0.))
                     .overflow_hidden()

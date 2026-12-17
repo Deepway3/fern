@@ -1,3 +1,4 @@
+mod custom_color;
 pub mod drag;
 pub mod due_picker;
 pub mod list_dialog;

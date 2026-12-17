@@ -1033,3 +1033,20 @@ fn plan_task_drop_forbids_nesting_open_task_under_completed_subtask() {
     assert_eq!(reorder_done.target_level, 1);
     assert_eq!(reorder_done.new_parent, Some(parent.id));
 }
+
+#[test]
+fn custom_tag_projects_preserve_filtered_tree_and_order() {
+    let project=Uuid::now_v7(); let project2=Uuid::now_v7();
+    let mut parent=task("ENF Permanent Event");parent.list_id=Some(project);
+    let mut child=task("ENF Delver");child.list_id=Some(project);child.parent_id=Some(parent.id);
+    let mut sibling=task("ENF Second");sibling.list_id=Some(project);sibling.parent_id=Some(parent.id);
+    let mut orphan=task("matching only");orphan.list_id=Some(project2);orphan.parent_id=Some(Uuid::now_v7());
+    let mut done=task("old");done.list_id=Some(project);done.completed_at=Some(1);
+    let mut completed_child=task("finished child");completed_child.list_id=Some(project);completed_child.parent_id=Some(parent.id);completed_child.completed_at=Some(1);
+    let tasks=[child,sibling,parent.clone(),orphan,done,completed_child];
+    let lists=[(project,"ENF".into()),(project2,"Other".into())];
+    let rows=tag_project_rows(&tasks,&lists,&HashSet::new(),&EN);
+    assert_eq!(shape(&rows),["## ENF 3","ENF Permanent Event","  ENF Delver","  ENF Second","  finished child","## Other 1","matching only","## Completed 1","old"]);
+    let collapsed=tag_project_rows(&tasks,&lists,&HashSet::from([parent.id]),&EN);
+    assert_eq!(shape(&collapsed),["## ENF 3","ENF Permanent Event","## Other 1","matching only","## Completed 1","old"]);
+}
