@@ -5,7 +5,8 @@ Personal Windows fork of [atabits/fern](https://github.com/atabits/fern). No ups
 ## Branches
 
 - `main`: unmodified upstream mirror. Do not develop or build custom releases here.
-- `custom`: permanent working branch for personal changes.
+- `custom`: permanent working branch for personal changes; commits never trigger the custom executable build.
+- `build`: on-demand build pointer, created or advanced to the chosen Custom commit only when the owner requests a new EXE.
 - `calendar-custom-0.4.2`: historical development branch; preserved for reference, no further development.
 
 Current custom base: upstream v0.4.2 (`81f71bf8b23d2d27d3ba40ffa9db3600117af820`).
@@ -24,12 +25,12 @@ Current custom base: upstream v0.4.2 (`81f71bf8b23d2d27d3ba40ffa9db3600117af820`
 
 ## Build and installation
 
-Push changes to `custom`. The [Windows workflow](https://github.com/Deepway3/fern/actions/workflows/custom-windows.yml) runs calendar regression tests, builds the release executable and publishes a ZIP artifact with fern.exe, license and SHA256 checksum. Documentation-only changes do not trigger a build. New code pushes cancel superseded Custom builds. Manual workflow dispatch is also available on the Custom branch.
+Accumulate changes on `custom` without building an EXE. Only on the owner's explicit request, create or fast-forward the `build` branch to the selected `custom` commit; this push triggers the [Windows workflow](https://github.com/Deepway3/fern/actions/workflows/custom-windows.yml), which runs calendar regression tests, builds the release executable and publishes a ZIP artifact with fern.exe, license and SHA256 checksum. Do not advance `build` for intermediate iterations or documentation changes. If the selected commit is already on `build`, rerun the existing workflow rather than making an empty commit. Keep `main` untouched; the on-demand branch trigger does not depend on workflow_dispatch being available on the default branch.
 
 Use only a successful build; test visible changes locally before adopting it. Close all Fern instances, back up the installed EXE and replace only fern.exe. Do not replace AppData, credentials or profile databases. The GAMES profile starts normally; WORK uses its separate data directory. Custom binaries are unsigned unless a signing process is added.
 
 ## Updating the upstream base
 
-Update `main` from upstream without adding custom changes. When an upstream release is wanted, inspect its release notes and merge the selected upstream release tag/commit into `custom` (not into the installed application automatically). Resolve conflicts preserving personal changes and updater protection, update this document, run CI and test both profiles and Cloud compatibility. Keep the last working EXE until the new build is accepted.
+Update `main` from upstream without adding custom changes. When an upstream release is wanted, inspect its release notes and merge the selected upstream release tag/commit into `custom` (not into the installed application automatically). Resolve conflicts preserving personal changes and updater protection, update this document, request a build when the owner is ready and test both profiles and Cloud compatibility. Keep the last working EXE until the new build is accepted.
 
-For future small changes, edit the narrowest relevant module, append a short entry here, and let CI build. No separate development bureaucracy or upstream PRs.
+For future small changes, edit the narrowest relevant module, append a short entry here, and wait for the owner to explicitly request a build. No separate development bureaucracy or upstream PRs.

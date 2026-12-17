@@ -1,9 +1,7 @@
 name: Fern custom Windows build
 on:
   push:
-    branches: [custom]
-    paths-ignore:
-      - CUSTOM.md
+    branches: [build]
   workflow_dispatch:
 concurrency:
   group: fern-custom-${{ github.ref }}
