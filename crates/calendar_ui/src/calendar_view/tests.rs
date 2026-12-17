@@ -2546,3 +2546,83 @@ fn calendar_card_header_wraps_metadata_without_clipping_in_progress_or_priority(
         "crowded calendar card header should wrap cleanly onto a second line instead of clipping: {header:?}"
     );
 }
+
+
+#[gpui::test]
+fn custom_multi_week_grid_uses_available_height_and_wheel(cx: &mut TestAppContext) {
+    let store = Rc::new(Store::open_in_memory().unwrap());
+    let day = NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
+    let mut ids = Vec::new();
+    for i in 0..8 {
+        let task = store.add_task(&format!("Calendar task {i}")).unwrap();
+        store.set_due(task.id, Some(day), None).unwrap();
+        ids.push(task.id);
+    }
+    cx.update(theme::init);
+    let anchor = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        let mut view = CalendarView::new(store.clone(), window, cx);
+        view.month = calendar::month_start(anchor);
+        view.anchor = anchor;
+        view.set_mode(CalendarMode::MultiWeek(3), cx);
+        view
+    });
+    cx.simulate_resize(size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    for id in &ids {
+        assert!(cx.debug_bounds(format!("calendar-task-{id}").leak()).is_some());
+    }
+    assert!(cx.debug_bounds("calendar-more-2026-12-27").is_none());
+    cx.simulate_resize(size(px(1400.), px(350.)));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("calendar-more-2026-12-27").is_some());
+    cx.simulate_resize(size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    let position = cx.debug_bounds("calendar-month-grid").unwrap().center();
+    cx.simulate_mouse_move(position, None, Modifiers::default());
+    for (amount, expected) in [(-1., anchor + chrono::Duration::days(7)), (1., anchor)] {
+        cx.simulate_event(ScrollWheelEvent {
+            position,
+            delta: ScrollDelta::Lines(point(0., amount)),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+        });
+        cx.update(|_, cx| {
+            assert_eq!(view.read(cx).anchor, expected);
+            assert_eq!(view.read(cx).mode, CalendarMode::MultiWeek(3));
+        });
+    }
+    cx.update(|_, cx| view.update(cx, |v, cx| v.shift(1, cx)));
+    cx.update(|_, cx| assert_eq!(view.read(cx).anchor, anchor + chrono::Duration::days(21)));
+    assert_eq!(store.tasks().unwrap().len(), 8);
+}
+
+#[gpui::test]
+fn custom_month_grid_wheel_navigates_months(cx: &mut TestAppContext) {
+    let store = Rc::new(Store::open_in_memory().unwrap());
+    cx.update(theme::init);
+    let month = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        let mut view = CalendarView::new(store, window, cx);
+        view.month = month;
+        view.anchor = month;
+        view.set_mode(CalendarMode::Month, cx);
+        view
+    });
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    cx.run_until_parked();
+    let position = cx.debug_bounds("calendar-month-grid").unwrap().center();
+    cx.simulate_mouse_move(position, None, Modifiers::default());
+    for (amount, expected) in [(-1., NaiveDate::from_ymd_opt(2027, 1, 1).unwrap()), (1., month)] {
+        cx.simulate_event(ScrollWheelEvent {
+            position,
+            delta: ScrollDelta::Lines(point(0., amount)),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+        });
+        cx.update(|_, cx| {
+            assert_eq!(view.read(cx).month, expected);
+            assert_eq!(view.read(cx).mode, CalendarMode::Month);
+        });
+    }
+}

@@ -1,0 +1,38 @@
+name: Fern custom Windows build
+on:
+  push:
+    branches: [calendar-custom-0.4.2]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+jobs:
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: fern-custom-windows
+      - name: Calendar regression tests
+        run: cargo test --locked -p calendar_ui --lib
+      - name: Build Windows executable
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc -p fern_desktop
+      - name: Prepare executable and checksum
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist -Force
+          Copy-Item target/x86_64-pc-windows-msvc/release/fern.exe dist/fern.exe
+          Copy-Item LICENSE* dist/
+          (Get-FileHash dist/fern.exe -Algorithm SHA256).Hash | Set-Content dist/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fern-0.4.2-custom-Windows
+          path: dist/
+          if-no-files-found: error

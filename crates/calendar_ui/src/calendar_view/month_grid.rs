@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use chrono::{Datelike, Local, NaiveDate};
 use fern_core::Task;
-use gpui::FontWeight;
+use gpui::{FontWeight, ScrollWheelEvent, TouchPhase};
 use ui::prelude::*;
 use ui::{Placement, PopoverAttachment};
 
@@ -18,8 +18,6 @@ use super::{
     CALENDAR_HEADER_HEIGHT, CalendarMode, CalendarView, EventBar, OpenTask, calendar_year,
 };
 
-/// How many tasks a day cell shows before collapsing the rest into "+N".
-const TASKS_PER_DAY: usize = 5;
 pub(super) const WEEKDAY_HEADER_HEIGHT: f32 = 22.;
 const HORIZON_BANNER_HEIGHT: f32 = 38.;
 const DAY_HEADER_HEIGHT: f32 = 26.;
@@ -645,6 +643,7 @@ impl CalendarView {
                         el.child(
                             h_flex()
                                 .id(SharedString::from(format!("calendar-more-{date}")))
+                                .debug_selector(move || format!("calendar-more-{date}"))
                                 .h(px(DAY_ITEM_HEIGHT))
                                 .flex_none()
                                 .px_1()
@@ -1019,6 +1018,28 @@ impl CalendarView {
             .into_any_element()
     }
 
+    /// Scroll the date grid without changing the selected calendar mode.
+    fn scroll_month_grid(&mut self, event: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let delta = event.delta.pixel_delta(px(16.));
+        if delta.y == px(0.)
+            || delta.x.abs() > delta.y.abs()
+            || matches!(event.touch_phase, TouchPhase::Ended | TouchPhase::Cancelled)
+            || cx.has_active_drag()
+            || self.task_editor.is_some()
+            || self.card.is_some()
+            || self.open_event.is_some()
+            || self.open_habit.is_some()
+            || self.open_countdown.is_some()
+            || self.context_menu.is_some()
+            || self.event_editor.is_some()
+            || self.options_dialog.is_some()
+        {
+            return;
+        }
+        cx.stop_propagation();
+        self.shift_grid(if delta.y < px(0.) { 1 } else { -1 }, cx);
+    }
+
     pub(super) fn render_month_grid(&self, today: NaiveDate, has_horizon_banner: bool, window: &Window, cx: &mut Context<Self>) -> Div {
         let colors = cx.theme().colors();
         let shown_weeks = self.month_grid_weeks(cx);
@@ -1034,6 +1055,9 @@ impl CalendarView {
         let slots = day_item_slots(grid_height / shown_weeks.len().max(1) as f32);
         let lane_top_offset = DAY_TOP_PADDING + DAY_HEADER_HEIGHT + DAY_ITEM_GAP;
         v_flex()
+            .id("calendar-month-grid")
+            .debug_selector(|| "calendar-month-grid".into())
+            .on_scroll_wheel(cx.listener(Self::scroll_month_grid))
             .flex_1()
             .min_h_0()
             .border_t_1()
@@ -1079,7 +1103,7 @@ impl CalendarView {
                         &deadlines_per_day,
                         &events_per_day,
                         &extras_counts,
-                        Some(slots.min(TASKS_PER_DAY)),
+                        Some(slots),
                     );
 
                     for (((&date, col_slots), extras), hidden) in visible_days

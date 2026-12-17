@@ -414,6 +414,15 @@ impl CalendarView {
     }
 
     pub(super) fn shift(&mut self, delta: i32, cx: &mut Context<Self>) {
+        self.shift_with_grid_step(delta, false, cx);
+    }
+
+    /// The grid wheel advances a single week in Multi-Week; toolbar arrows keep paging.
+    pub(super) fn shift_grid(&mut self, delta: i32, cx: &mut Context<Self>) {
+        self.shift_with_grid_step(delta, true, cx);
+    }
+
+    fn shift_with_grid_step(&mut self, delta: i32, single_week: bool, cx: &mut Context<Self>) {
         if !self.can_shift(delta) || !self.finish_task_before_navigation(cx) {
             return;
         }
@@ -435,6 +444,7 @@ impl CalendarView {
                 let step = match mode {
                     CalendarMode::Day => 1,
                     CalendarMode::MultiDay(n) => n as i64,
+                    CalendarMode::MultiWeek(_) if single_week => 7,
                     CalendarMode::MultiWeek(n) => 7 * n as i64,
                     _ => 7,
                 };
