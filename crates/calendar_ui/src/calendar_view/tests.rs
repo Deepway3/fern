@@ -2578,7 +2578,7 @@ fn custom_multi_week_grid_uses_available_height_and_wheel(cx: &mut TestAppContex
     assert!(cx.debug_bounds("calendar-more-2026-12-27").is_some());
     cx.simulate_resize(size(px(1400.), px(900.)));
     cx.run_until_parked();
-    let position = cx.debug_bounds("calendar-month-grid").unwrap().center();
+    let position = cx.debug_bounds("calendar-day-2026-12-27").unwrap().center();
     cx.simulate_mouse_move(position, None, Modifiers::default());
     for (amount, expected) in [(-1., anchor + chrono::Duration::days(7)), (1., anchor)] {
         cx.simulate_event(ScrollWheelEvent {
@@ -2611,7 +2611,7 @@ fn custom_month_grid_wheel_navigates_months(cx: &mut TestAppContext) {
     });
     cx.simulate_resize(size(px(1200.), px(800.)));
     cx.run_until_parked();
-    let position = cx.debug_bounds("calendar-month-grid").unwrap().center();
+    let position = cx.debug_bounds("calendar-day-2026-12-15").unwrap().center();
     cx.simulate_mouse_move(position, None, Modifiers::default());
     for (amount, expected) in [(-1., NaiveDate::from_ymd_opt(2027, 1, 1).unwrap()), (1., month)] {
         cx.simulate_event(ScrollWheelEvent {

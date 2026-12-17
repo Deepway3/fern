@@ -1055,8 +1055,6 @@ impl CalendarView {
         let slots = day_item_slots(grid_height / shown_weeks.len().max(1) as f32);
         let lane_top_offset = DAY_TOP_PADDING + DAY_HEADER_HEIGHT + DAY_ITEM_GAP;
         v_flex()
-            .id("calendar-month-grid")
-            .debug_selector(|| "calendar-month-grid".into())
             .on_scroll_wheel(cx.listener(Self::scroll_month_grid))
             .flex_1()
             .min_h_0()
