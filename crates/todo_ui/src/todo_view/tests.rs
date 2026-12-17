@@ -4594,3 +4594,44 @@ fn completed_subtasks_hide_completed_and_dnd_preserve_status(cx: &mut TestAppCon
     assert!(!reopened_root.is_completed(), "dropping a completed root at top level in an open section must reopen it");
     assert_eq!(reopened_root.section_id, Some(sec_b.id));
 }
+
+
+#[gpui::test]
+fn custom_tag_project_view_preserves_nested_filtered_tasks(cx: &mut TestAppContext) {
+    let store = Rc::new(Store::open_in_memory().unwrap());
+    let list = store.create_list("ENF").unwrap();
+    let parent = store.add_task("ENF Permanent Event").unwrap();
+    let child = store.add_task("ENF Delver").unwrap();
+    let excluded = store.add_task("Other tag").unwrap();
+    for task in [&parent, &child, &excluded] {
+        store.set_list(task.id, Some(list.id)).unwrap();
+    }
+    store.link_parent(child.id, parent.id).unwrap();
+    store.link_parent(excluded.id, parent.id).unwrap();
+    for task in [&parent, &child] {
+        store.set_tags(task.id, &["PermanentEvent".into()]).unwrap();
+    }
+    store.set_setting("show_completed:tag:PermanentEvent", "0").unwrap();
+    cx.update(|cx| {
+        theme::init(cx);
+        cx.set_global(i18n::CurrentLocale(i18n::Locale::En));
+        crate::keymap::load_default(&assets::Assets, cx).unwrap();
+    });
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        let mut view = TodoView::new(store.clone(), window, cx);
+        view.set_view(View::Tag("PermanentEvent".into()), cx);
+        view
+    });
+    cx.update(|_, cx| {
+        view.read_with(cx, |v, cx| {
+            let rows = v.rows(i18n::t(cx), cx);
+            let visible: Vec<_> = rows.iter().filter_map(|row| match row {
+                Row::Task { task, depth, .. } => Some((task.id, *depth)),
+                _ => None,
+            }).collect();
+            assert_eq!(visible, [(parent.id, 0), (child.id, 1)]);
+        });
+    });
+    assert_eq!(store.task(child.id).unwrap().unwrap().parent_id, Some(parent.id));
+    assert_eq!(store.task(excluded.id).unwrap().unwrap().parent_id, Some(parent.id));
+}

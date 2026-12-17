@@ -201,7 +201,7 @@ impl Render for CustomColorPicker {
 mod tests {
     use super::*;
     #[test]
-    fn hex_validation_and_rgb_roundtrip() {
+    fn custom_color_hex_validation_and_rgb_roundtrip() {
         assert_eq!(normalize_hex("  #a1b2c3 "),Some("#A1B2C3".into()));
         assert_eq!(normalize_hex("a1b2c3"),Some("#A1B2C3".into()));
         for invalid in ["#ABC","#FF00GG","#12345678","é12345",""] {assert_eq!(normalize_hex(invalid),None);}
