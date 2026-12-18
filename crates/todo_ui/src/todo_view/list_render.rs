@@ -1137,7 +1137,13 @@ impl TodoView {
                                 ))
                             })
                             .child(if let Some(input) = title_input {
-                                input.into_any_element()
+                                div()
+                                    .w_full()
+                                    .min_w_0()
+                                    .text_size(LabelSize::Default.pixels())
+                                    .when(!done && !wont_do, |el| el.font_weight(FontWeight::MEDIUM))
+                                    .child(input)
+                                    .into_any_element()
                             } else {
                                 div()
                                     .id("task-title")
