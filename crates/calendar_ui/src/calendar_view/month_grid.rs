@@ -930,9 +930,9 @@ impl CalendarView {
             .cursor_pointer()
             // Style → Item Style: Classic fills the bar, Modern tints it lighter with a colored edge.
             .bg(tint.opacity(match (done, modern) {
-                (true, _) => 0.12,
-                (false, true) => 0.16,
-                (false, false) => 0.28,
+                (true, _) => 0.14,
+                (false, true) => 0.19,
+                (false, false) => 0.34,
             }))
             .when(modern && !edges.continues_left, |el| el.border_l_2().border_color(tint))
             .hover(|s| s.bg(tint.opacity(0.4)))
