@@ -935,7 +935,7 @@ impl CalendarView {
                 (false, false) => 0.34,
             }))
             .when(modern && !edges.continues_left, |el| el.border_l_2().border_color(tint))
-            .hover(|s| s.bg(tint.opacity(0.4)))
+            .hover(|s| s.bg(tint.opacity(0.46)))
             .when(edges.resize_start, |el| el.child(resize_handle(ResizeEdge::Start)))
             .child(body)
             .when(edges.resize_end, |el| el.child(resize_handle(ResizeEdge::End)))
