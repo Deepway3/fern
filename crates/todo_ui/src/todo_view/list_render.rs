@@ -1249,15 +1249,15 @@ impl TodoView {
                                 } else {
                                     Color::Accent
                                 });
-                            if closed_view {
+                            if closed_view || read_only {
                                 due_label.into_any_element()
                             } else {
-                                let due_tip = match (self.preferences.countdown_dates, task.due_date) {
-                                    (true, Some(d)) => format!("{} · {}", crate::calendar::format_date(d, strings, cx), strings.show_countdown_mode),
-                                    _ => strings.show_countdown_mode.to_owned(),
-                                };
+                                let due_tip = task.due_date.map_or_else(
+                                    || strings.show_countdown_mode.to_owned(),
+                                    |d| crate::calendar::format_date(d, strings, cx),
+                                );
                                 div()
-                                    .id(SharedString::from(format!("due-toggle-{id}")))
+                                    .id(SharedString::from(format!("due-edit-{id}")))
                                     .px_1()
                                     .rounded(px(4.))
                                     .cursor_pointer()
@@ -1265,9 +1265,9 @@ impl TodoView {
                                     .tooltip(Tooltip::text(due_tip))
                                     .child(due_label)
                                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                    .on_click(cx.listener(|this, _, _, cx| {
+                                    .on_click(cx.listener(move |this, _, window, cx| {
                                         cx.stop_propagation();
-                                        this.save_preferences(|p| p.countdown_dates = !p.countdown_dates, cx);
+                                        this.start_detail(id, "due", window, cx);
                                     }))
                                     .into_any_element()
                             }
