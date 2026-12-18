@@ -105,6 +105,7 @@ impl TaskDetail {
         if self.is_read_only() {
             return;
         }
+        self.row_due_available = None;
         self.focus_submenu = false;
         self.editor_window.popup_return_focus = None;
         self.session.tag_draft = None;
@@ -228,6 +229,28 @@ impl TaskDetail {
         }
     }
 
+    /// Open the existing due picker, hosted by the task row rather than the detail badge.
+    pub fn open_row_due(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.session.task.is_none() || self.is_read_only() {
+            return;
+        }
+        self.open_popup_from_ui(Popup::Due, window, cx);
+        self.row_due_available = Some(window.viewport_size() - gpui::size(px(16.), px(16.)));
+        cx.notify();
+    }
+
+    pub fn row_due_open(&self, id: Id) -> bool {
+        self.task_id() == Some(id) && self.session.popup == Some(Popup::Due)
+            && self.row_due_available.is_some()
+    }
+
+    pub fn render_row_due(&self, cx: &mut Context<Self>) -> AnyElement {
+        match self.row_due_available {
+            Some(available) => self.render_due_popup_in(available, crate::i18n::t(cx), cx),
+            None => div().into_any_element(),
+        }
+    }
+
     /// Opens the due-date picker (the "Set date" shortcut).
     pub fn open_due(&mut self, cx: &mut Context<Self>) {
         if self.session.task.is_some() && !self.is_read_only() {
@@ -348,6 +371,7 @@ impl TaskDetail {
 
     pub(super) fn close_popup(&mut self, cx: &mut Context<Self>) {
         self.session.popup = None;
+        self.row_due_available = None;
         self.editor_window.popup_return_focus = None;
         self.session.tag_draft = None;
         self.session.deadline_draft = None;

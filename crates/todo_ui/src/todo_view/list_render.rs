@@ -1258,6 +1258,7 @@ impl TodoView {
                                 );
                                 div()
                                     .id(SharedString::from(format!("due-edit-{id}")))
+                                    .relative()
                                     .px_1()
                                     .rounded(px(4.))
                                     .cursor_pointer()
@@ -1267,8 +1268,14 @@ impl TodoView {
                                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         cx.stop_propagation();
-                                        this.start_detail(id, "due", window, cx);
+                                        this.select(id, cx);
+                                        this.detail.update(cx, |detail, cx| detail.open_row_due(window, cx));
+                                        cx.notify();
                                     }))
+                                    .when(self.detail.read(cx).row_due_open(id), |el| {
+                                        let picker = self.detail.update(cx, |detail, cx| detail.render_row_due(cx));
+                                        el.child(PopoverAttachment::new(Placement::BelowRight, picker))
+                                    })
                                     .into_any_element()
                             }
                         })

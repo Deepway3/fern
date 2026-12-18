@@ -386,6 +386,7 @@ impl TodoView {
 
         let detail = cx.new(|cx| TaskDetail::new(store.clone(), window, cx));
         cx.subscribe(&detail, |this, _, _: &TaskUpdated, cx| this.reload(cx)).detach();
+        cx.observe(&detail, |_, _, cx| cx.notify()).detach();
         cx.subscribe(&detail, |this, _, edit: &TaskTextEdited, cx| {
             this.apply_task_text_edit(edit, false, cx);
         })

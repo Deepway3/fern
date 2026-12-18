@@ -106,6 +106,7 @@ impl EstimateDraft {
 
 pub struct TaskDetail {
     session: TaskDetailSession,
+    row_due_available: Option<gpui::Size<Pixels>>,
     editor_window: EditorWindow,
     /// The task's comments, the bottom bar's comment field (while open) and its emoji menu.
     comment_input: Entity<TextInput>,
@@ -341,6 +342,7 @@ impl TaskDetail {
         editor_window.inline_popup = Some(PopupWindow::new(cx.weak_entity(), &tag_input, &time_input, window, cx));
         Self {
             session: TaskDetailSession::new(store),
+            row_due_available: None,
             editor_window,
             focus_submenu: false,
             comment_input,

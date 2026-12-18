@@ -340,7 +340,7 @@ impl TaskDetail {
                                 el.child(Icon::new(IconName::Repeat).size(IconSize::Small).color(due.color))
                             })
                             .on_click(cx.listener(|this, _, window, cx| this.open_popup_from_ui(Popup::Due, window, cx)))
-                            .when(self.sticky_style.is_none() && self.session.popup == Some(Popup::Due), |el| {
+                            .when(self.sticky_style.is_none() && self.row_due_available.is_none() && self.session.popup == Some(Popup::Due), |el| {
                                 el.child(PopoverAttachment::new(
                                     Placement::BelowLeft,
                                     self.render_due_popup(strings, window, cx),
@@ -786,7 +786,7 @@ impl TaskDetail {
                                 })
                                 .child(div().truncate().child(due.text.clone()))
                                 .on_click(cx.listener(|this, _, window, cx| this.open_popup_from_ui(Popup::Due, window, cx)))
-                                .when(self.sticky_style.is_none() && self.session.popup == Some(Popup::Due), |el| {
+                                .when(self.sticky_style.is_none() && self.row_due_available.is_none() && self.session.popup == Some(Popup::Due), |el| {
                                     el.child(PopoverAttachment::new(
                                         Placement::AboveLeft,
                                         self.render_due_popup(strings, window, cx),
