@@ -192,6 +192,34 @@ impl CalendarView {
             }
         }
 
+        // Sort occurrences by their displayed day/time, then by sidebar project order.
+        // Keep the store's manual task order as the tie-breaker within each project.
+        let list_ranks: HashMap<_, _> =
+            task_ui::project_picker::active_project_options(&self.lists, None)
+                .into_iter()
+                .enumerate()
+                .map(|(index, project)| (project.id, index + 1))
+                .collect();
+        let task_ranks: HashMap<_, _> = self.store.tasks().unwrap_or_default()
+            .into_iter()
+            .enumerate()
+            .map(|(index, task)| (task.id, index))
+            .collect();
+        for day_tasks in tasks.values_mut() {
+            day_tasks.sort_by_key(|task| {
+                let list_rank = task.list_id.map_or(0, |id| {
+                    list_ranks.get(&id).copied().unwrap_or(usize::MAX)
+                });
+                (
+                    task.due_time,
+                    list_rank,
+                    task.list_id,
+                    task_ranks.get(&task.id).copied().unwrap_or(usize::MAX),
+                    task.id,
+                )
+            });
+        }
+
         let mut events: HashMap<NaiveDate, Vec<EventBar>> = HashMap::new();
         for event in self.events_between(first, last, cx) {
             let start = event.start.max(first);
