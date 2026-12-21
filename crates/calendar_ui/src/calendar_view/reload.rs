@@ -51,7 +51,31 @@ impl CalendarView {
 
     /// The tasks a day shows, as View Options say.
     pub(super) fn tasks_on(&self, date: NaiveDate) -> Vec<&Task> {
-        self.tasks.iter().filter(|t| self.options.shows_task(t, date)).collect()
+        let mut tasks: Vec<_> = self.tasks.iter().filter(|t| self.options.shows_task(t, date)).collect();
+        let list_ranks: std::collections::HashMap<_, _> =
+            task_ui::project_picker::active_project_options(&self.lists, None)
+                .into_iter()
+                .enumerate()
+                .map(|(index, project)| (project.id, index + 1))
+                .collect();
+        let task_ranks: std::collections::HashMap<_, _> = self.store.tasks().unwrap_or_default()
+            .into_iter()
+            .enumerate()
+            .map(|(index, task)| (task.id, index))
+            .collect();
+        tasks.sort_by_key(|task| {
+            let list_rank = task.list_id.map_or(0, |id| {
+                list_ranks.get(&id).copied().unwrap_or(usize::MAX)
+            });
+            (
+                task.due_time,
+                list_rank,
+                task.list_id,
+                task_ranks.get(&task.id).copied().unwrap_or(usize::MAX),
+                task.id,
+            )
+        });
+        tasks
     }
 
     /// A task's color, by its list, first tag or priority as View Options → Color By says.
