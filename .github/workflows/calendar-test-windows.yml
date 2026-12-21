@@ -1,0 +1,23 @@
+name: Calendar Windows test build
+on:
+  push:
+    branches: [fix/calendar-task-list-order]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p calendar_ui --locked
+      - run: cargo build --release --locked -p fern_desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fern-calendar-windows
+          path: target/release/fern.exe
+          if-no-files-found: error
