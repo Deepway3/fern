@@ -327,6 +327,8 @@ impl CalendarView {
         if !self.filter.all {
             all.retain(|task| self.filter.matches_with_expanded(task, &expanded_lists));
         }
+        let task_ranks: std::collections::HashMap<_, _> =
+            all.iter().enumerate().map(|(index, task)| (task.id, index)).collect();
         self.sidebar_busy_days.clear();
         self.tasks.clear();
         self.undated.clear();
@@ -386,8 +388,20 @@ impl CalendarView {
                 self.horizon_tasks.push(task);
             }
         }
-        self.tasks.sort_by_key(|task| (task.due_date, task.due_time.is_some(), task.due_time));
         self.tasks.extend(repeats_before_range);
+        // All occurrences share the same ordering, including repeats anchored before the viewport.
+        let list_ranks: std::collections::HashMap<_, _> =
+            task_ui::project_picker::active_project_options(&self.lists, None)
+                .into_iter()
+                .enumerate()
+                .map(|(index, project)| (project.id, index + 1))
+                .collect();
+        self.tasks.sort_by_key(|task| {
+            let list_rank = task.list_id.map_or(0, |id| {
+                list_ranks.get(&id).copied().unwrap_or(usize::MAX)
+            });
+            (task.due_time, list_rank, task.list_id, task_ranks.get(&task.id).copied().unwrap_or(usize::MAX), task.id)
+        });
         if self.options.show_countdowns {
             self.countdowns = self.store.countdowns().unwrap_or_default();
         } else {
