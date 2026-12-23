@@ -22,7 +22,7 @@ fn sort_detail_subtasks(subtasks: &mut [Task]) {
             (None, None) => open_key(left).cmp(&open_key(right)),
             (None, Some(_)) => std::cmp::Ordering::Less,
             (Some(_), None) => std::cmp::Ordering::Greater,
-            (Some(left), Some(right)) => left.cmp(&right),
+            (Some(left), Some(right)) => right.cmp(&left),
         }
     });
 }
@@ -606,17 +606,18 @@ mod tests {
         sort_detail_subtasks(&mut detail);
         assert_eq!(ids(&detail), [
             early.id, afternoon.id, hard_deadline.id, ranged.id, late.id, undated.id,
-            completed_oldest.id, completed_latest.id,
+            completed_latest.id, completed_oldest.id,
         ]);
         assert_eq!(ids(&store.subtasks(parent.id).unwrap()), original_order);
 
-        // A newly completed task goes to the bottom; reopening it restores
+        // A newly completed task goes to the top of the closed group; reopening it restores
         // its chronological position among the open children.
         store.set_completed(early.id, true).unwrap();
         store.set_completed_at(early.id, 3000).unwrap();
         let mut detail = store.subtasks(parent.id).unwrap();
         sort_detail_subtasks(&mut detail);
-        assert_eq!(detail.last().unwrap().id, early.id);
+        assert_eq!(detail.iter().find(|task| task.is_completed()).unwrap().id, early.id);
+        assert_eq!(detail.last().unwrap().id, completed_oldest.id);
         store.set_completed(early.id, false).unwrap();
         let mut detail = store.subtasks(parent.id).unwrap();
         sort_detail_subtasks(&mut detail);
