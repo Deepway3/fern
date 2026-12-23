@@ -1411,7 +1411,7 @@ fn custom_add_subtask_is_above_child_rows(cx: &mut TestAppContext) {
     });
 
     let add = cx.debug_bounds("task-detail-add-subtask").expect("add subtask input is visible");
-    let row = cx.debug_bounds(&format!("subtask-row-{}", child.id)).expect("existing subtask is visible");
+    let row = cx.debug_bounds(format!("subtask-row-{}", child.id).leak()).expect("existing subtask is visible");
     assert!(add.center().y < row.center().y);
 }
 
@@ -1440,9 +1440,9 @@ fn custom_checklist_add_first_and_stable_completion_groups(cx: &mut TestAppConte
     });
 
     let selectors = [open_first.id, open_second.id, done_first.id, done_second.id]
-        .map(|id| format!("checklist-item-{id}"));
+        .map(|id| -> &'static str { format!("checklist-item-{id}").leak() });
     let add = cx.debug_bounds("task-detail-add-checklist-item").unwrap().center().y;
-    let ys = selectors.each_ref().map(|sel| cx.debug_bounds(sel).unwrap().center().y);
+    let ys = selectors.map(|sel| cx.debug_bounds(sel).unwrap().center().y);
     assert!(add < ys[0] && ys.windows(2).all(|pair| pair[0] < pair[1]));
 
     cx.update(|_, cx| detail.update(cx, |detail, cx| {
@@ -1451,8 +1451,8 @@ fn custom_checklist_add_first_and_stable_completion_groups(cx: &mut TestAppConte
     cx.run_until_parked();
     // Once checked, it joins the completed group in its original saved order.
     let next = [open_second.id, done_first.id, open_first.id, done_second.id]
-        .map(|id| format!("checklist-item-{id}"));
-    let ys = next.each_ref().map(|sel| cx.debug_bounds(sel).unwrap().center().y);
+        .map(|id| -> &'static str { format!("checklist-item-{id}").leak() });
+    let ys = next.map(|sel| cx.debug_bounds(sel).unwrap().center().y);
     assert!(ys.windows(2).all(|pair| pair[0] < pair[1]));
     assert_eq!(store.checklist(task_id).unwrap().iter().map(|item| item.id).collect::<Vec<_>>(), saved_order);
 }
