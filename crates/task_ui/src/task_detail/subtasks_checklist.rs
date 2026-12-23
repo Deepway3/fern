@@ -1,5 +1,5 @@
 use chrono::Local;
-use fern_core::{ChecklistItem, Id, Kind};
+use fern_core::{ChecklistItem, Id, Kind, Task};
 use gpui::MouseButton;
 use ui::prelude::*;
 
@@ -9,12 +9,31 @@ use crate::text_input::{Changed, Mode, TextInput};
 
 use super::{ChecklistRow, FocusTarget, OpenTask, StickyPaletteTokens, TaskDetail, sticky_checkbox};
 
+// The detail pane has its own chronological presentation; never reorder the
+// stored children or the main task tree.
+fn sort_detail_subtasks(subtasks: &mut [Task]) {
+    let open_key = |task: &Task| {
+        let date = task.effective_end_date().or(task.deadline);
+        let time = task.end_time.or(if task.due_date == date { task.due_time } else { None });
+        (date.is_none(), date, time)
+    };
+    subtasks.sort_by(|left, right| {
+        match (left.completed_at.or(left.wont_do_at), right.completed_at.or(right.wont_do_at)) {
+            (None, None) => open_key(left).cmp(&open_key(right)),
+            (None, Some(_)) => std::cmp::Ordering::Less,
+            (Some(_), None) => std::cmp::Ordering::Greater,
+            (Some(left), Some(right)) => left.cmp(&right),
+        }
+    });
+}
+
 impl TaskDetail {
     pub(super) fn sync_subtasks(&mut self) {
         self.session.subtasks = match self.task_id() {
             Some(id) => self.session.store.subtasks(id).unwrap_or_default(),
             None => Vec::new(),
         };
+        sort_detail_subtasks(&mut self.session.subtasks);
         let parent_id = self.session.task.as_ref().and_then(|task| task.parent_id);
         self.session.parent = parent_id.and_then(|id| self.session.store.task(id).ok().flatten());
         self.session.task_depth = self
@@ -544,5 +563,63 @@ impl TaskDetail {
                         .child(div().flex_1().child(self.subtask_input.clone())),
                 )
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{NaiveDate, NaiveTime};
+    use fern_core::Store;
+
+    #[test]
+    fn custom_detail_subtasks_sort_by_finish_then_actual_completion() {
+        let store = Store::open_in_memory().unwrap();
+        let parent = store.add_task("Parent").unwrap();
+        let late = store.add_subtask(parent.id, "Late").unwrap();
+        let completed_latest = store.add_subtask(parent.id, "Completed latest").unwrap();
+        let undated = store.add_subtask(parent.id, "Undated").unwrap();
+        let ranged = store.add_subtask(parent.id, "Range").unwrap();
+        let completed_oldest = store.add_subtask(parent.id, "Completed oldest").unwrap();
+        let early = store.add_subtask(parent.id, "Early").unwrap();
+        let hard_deadline = store.add_subtask(parent.id, "Deadline only").unwrap();
+        let afternoon = store.add_subtask(parent.id, "Afternoon").unwrap();
+
+        let day = |day| NaiveDate::from_ymd_opt(2026, 12, day).unwrap();
+        store.set_due(late.id, Some(day(29)), None).unwrap();
+        store.set_due(ranged.id, Some(day(1)), None).unwrap();
+        store.set_due_end_parts(ranged.id, Some(day(27)), None).unwrap();
+        store.set_due(early.id, Some(day(24)), NaiveTime::from_hms_opt(9, 0, 0)).unwrap();
+        store.set_due(afternoon.id, Some(day(24)), NaiveTime::from_hms_opt(14, 0, 0)).unwrap();
+        store.set_deadline(hard_deadline.id, Some(day(25))).unwrap();
+        // Completion order is intentionally unlike both creation order and planned dates.
+        store.set_due(completed_latest.id, Some(day(1)), None).unwrap();
+        store.set_due(completed_oldest.id, Some(day(31)), None).unwrap();
+        store.set_completed(completed_latest.id, true).unwrap();
+        store.set_completed_at(completed_latest.id, 2000).unwrap();
+        store.set_completed(completed_oldest.id, true).unwrap();
+        store.set_completed_at(completed_oldest.id, 1000).unwrap();
+
+        let ids = |tasks: &[Task]| tasks.iter().map(|task| task.id).collect::<Vec<_>>();
+        let mut detail = store.subtasks(parent.id).unwrap();
+        let original_order = ids(&detail);
+        sort_detail_subtasks(&mut detail);
+        assert_eq!(ids(&detail), [
+            early.id, afternoon.id, hard_deadline.id, ranged.id, late.id, undated.id,
+            completed_oldest.id, completed_latest.id,
+        ]);
+        assert_eq!(ids(&store.subtasks(parent.id).unwrap()), original_order);
+
+        // A newly completed task goes to the bottom; reopening it restores
+        // its chronological position among the open children.
+        store.set_completed(early.id, true).unwrap();
+        store.set_completed_at(early.id, 3000).unwrap();
+        let mut detail = store.subtasks(parent.id).unwrap();
+        sort_detail_subtasks(&mut detail);
+        assert_eq!(detail.last().unwrap().id, early.id);
+        store.set_completed(early.id, false).unwrap();
+        let mut detail = store.subtasks(parent.id).unwrap();
+        sort_detail_subtasks(&mut detail);
+        assert_eq!(detail.first().unwrap().id, early.id);
     }
 }
