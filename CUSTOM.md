@@ -25,6 +25,7 @@ Current custom base: upstream v0.4.2 (`81f71bf8b23d2d27d3ba40ffa9db3600117af820`
 | F10 | Shared custom color wheel, brightness and HEX/RGB preview for projects and tags; retains existing palette and stored colors. |
 | F11 | Tag views grouped by project preserve hierarchy and manual order among matching tasks. |
 | F12 | Full-strength primary text in dark themes and medium-weight active task/calendar titles; preserves existing 13 px calendar text and 18 px bars. |
+| F13 | Right detail pane only: open subtasks by planned end date/time (undated last), then closed subtasks by actual completion/closure time oldest first; the central task tree, manual order and checklist stay unchanged. |
 
 F08 (calendar performance) and F09 (general list drag-and-drop) are deferred by the owner.
 
