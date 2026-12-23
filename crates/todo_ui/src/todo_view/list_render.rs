@@ -216,10 +216,11 @@ impl TodoView {
         let entry_bounds = self.list_entry_bounds.clone();
         let ctx = self.list_entry_ctx.get(ix).copied().unwrap_or_default();
         let indent_px = ctx.indent_px();
+        let is_task = matches!(self.list_entries.get(ix), Some(ListEntry::Row(Row::Task { .. })));
         div()
             .relative()
             .w_full()
-            .px(px(14.))
+            .when(!is_task, |el| el.px(px(14.)))
             .child(
                 gpui::canvas(move |area, _, _| {
                     entry_bounds.borrow_mut().insert(ix, area);
@@ -230,7 +231,7 @@ impl TodoView {
             .child(
                 div()
                     .w_full()
-                    .when(indent_px > 0., |el| el.pl(px(indent_px)))
+                    .when(!is_task && indent_px > 0., |el| el.pl(px(indent_px)))
                     .child(self.render_entry_content(ix, ctx, cx)),
             )
             .into_any_element()
@@ -730,7 +731,7 @@ impl TodoView {
                     let after = pos.y >= mid_y;
                     let dx = f32::from(pos.x - start_x);
                     let row_indent = self.list_entry_ctx.get(ix).map_or(0.0, |c| c.indent_px());
-                    // Subtract `render_entry`'s 14 px horizontal padding and any subproject indent so `rel_x = 0` is the task row's left edge.
+                    // Subtract the visual task row's 14 px horizontal padding and any subproject indent so `rel_x = 0` is the task row's left edge.
                     let rel_x = f32::from(pos.x - bounds.left()) - 14.0 - row_indent;
                     task_rows::plan_task_drop(
                         &self.list_rows,
@@ -1022,31 +1023,11 @@ impl TodoView {
             .flatten();
 
         // The separator starts at the checkbox; the gutter to its left holds the chevron.
-        div()
+        let row = div()
             .id(ElementId::Uuid(id))
             .debug_selector(move || format!("task-row-{id}"))
             .group(group.clone())
             .relative()
-            .when(draggable, |el| {
-                let view = cx.entity().downgrade();
-                el.on_drag(dragged, move |dragged, cursor_offset, window, cx| {
-                    let dragged_id = dragged.id;
-                    let fallback_x = window.mouse_position().x;
-                    view.update(cx, |this, cx| {
-                        let start_x = this
-                            .list_entries
-                            .iter()
-                            .position(|e| matches!(e, ListEntry::Row(Row::Task { task, .. }) if task.id == dragged_id))
-                            .and_then(|ix| this.list_entry_bounds.borrow().get(&ix).copied())
-                            .map_or(fallback_x, |area| area.left() + px(14. + project_indent) + cursor_offset.x);
-                        this.panel_dnd.task_drag_origin = Some((dragged_id, start_x));
-                        this.panel_dnd.task_drop = None;
-                        cx.notify();
-                    })
-                    .ok();
-                    cx.new(|_| dragged.clone())
-                })
-            })
             .when(is_being_dragged, |el| el.opacity(0.45))
             .when_some(drop_indicator, |el, plan| {
                 el.child(Self::render_drop_indicator(&plan, GUTTER, accent, theme.colors().background))
@@ -1443,26 +1424,53 @@ impl TodoView {
                         })),
                 )
             })
-            // And the drag handle left of a hovered row, as the original's.
+            .into_any_element();
+
+        // Keep the visual row's existing padding, but give its complete entry
+        // width one drag hitbox (including both margins and subproject indent).
+        let row_drag_group = SharedString::from(format!("task-drag-row-{id}"));
+        div()
+            .w_full()
+            .relative()
+            .group(row_drag_group.clone())
+            .debug_selector(move || format!("task-drag-row-{id}"))
             .when(draggable, |el| {
-                let drag_group = SharedString::from(format!("row-drag-{id}"));
+                let view = cx.entity().downgrade();
+                el.on_drag(dragged, move |dragged, cursor_offset, window, cx| {
+                    let dragged_id = dragged.id;
+                    let fallback_x = window.mouse_position().x;
+                    view.update(cx, |this, cx| {
+                        let start_x = this
+                            .list_entries
+                            .iter()
+                            .position(|e| matches!(e, ListEntry::Row(Row::Task { task, .. }) if task.id == dragged_id))
+                            .and_then(|ix| this.list_entry_bounds.borrow().get(&ix).copied())
+                            .map_or(fallback_x, |area| area.left() + cursor_offset.x);
+                        this.panel_dnd.task_drag_origin = Some((dragged_id, start_x));
+                        this.panel_dnd.task_drop = None;
+                        cx.notify();
+                    })
+                    .ok();
+                    cx.new(|_| dragged.clone())
+                })
+            })
+            .child(div().w_full().pl(px(14. + project_indent)).pr(px(14.)).child(row))
+            .when(draggable, |el| {
                 el.child(
                     div()
-                        .group(drag_group.clone())
+                        .debug_selector(move || format!("task-drag-grip-{id}"))
                         .absolute()
-                        .left(px(-13.))
+                        .left_0()
                         .top_0()
+                        .w(px(14.))
                         .h_full()
                         .flex()
                         .items_center()
+                        .justify_center()
+                        .cursor_grab()
                         .opacity(0.)
-                        .group_hover(group, |s| s.opacity(1.))
-                        .child(
-                            Icon::new(IconName::Menu)
-                                .size(IconSize::XSmall)
-                                .color(Color::Muted)
-                                .group_hover_color(drag_group, Color::Icon),
-                        ),
+                        .group_hover(row_drag_group, |s| s.opacity(1.))
+                        .child(Icon::new(IconName::Menu).size(IconSize::XSmall).color(Color::Muted)),
                 )
             })
             .into_any_element()
