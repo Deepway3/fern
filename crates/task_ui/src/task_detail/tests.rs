@@ -1414,3 +1414,45 @@ fn custom_add_subtask_is_above_child_rows(cx: &mut TestAppContext) {
     let row = cx.debug_bounds(&format!("subtask-row-{}", child.id)).expect("existing subtask is visible");
     assert!(add.center().y < row.center().y);
 }
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn custom_checklist_add_first_and_stable_completion_groups(cx: &mut TestAppContext) {
+    let store = Rc::new(Store::open_in_memory().unwrap());
+    let task = store.add_task("Task").unwrap();
+    let done_first = store.add_checklist_item(task.id, "Completed first", None).unwrap();
+    let open_first = store.add_checklist_item(task.id, "Open first", None).unwrap();
+    let done_second = store.add_checklist_item(task.id, "Completed second", None).unwrap();
+    let open_second = store.add_checklist_item(task.id, "Open second", None).unwrap();
+    store.set_checklist_item_completed(done_first.id, true).unwrap();
+    store.set_checklist_item_completed(done_second.id, true).unwrap();
+    let saved_order = store.checklist(task.id).unwrap().iter().map(|item| item.id).collect::<Vec<_>>();
+    let task = store.task(task.id).unwrap().unwrap();
+    let task_id = task.id;
+    cx.update(|cx| {
+        theme::init(cx);
+        cx.set_global(CurrentLocale(i18n::Locale::En));
+    });
+    let (detail, cx) = cx.add_window_view(|window, cx| {
+        let mut detail = TaskDetail::new(store.clone(), window, cx);
+        detail.show(Some(task), cx);
+        detail
+    });
+
+    let selectors = [open_first.id, open_second.id, done_first.id, done_second.id]
+        .map(|id| format!("checklist-item-{id}"));
+    let add = cx.debug_bounds("task-detail-add-checklist-item").unwrap().center().y;
+    let ys = selectors.each_ref().map(|sel| cx.debug_bounds(sel).unwrap().center().y);
+    assert!(add < ys[0] && ys.windows(2).all(|pair| pair[0] < pair[1]));
+
+    cx.update(|_, cx| detail.update(cx, |detail, cx| {
+        detail.toggle_checklist_item(open_first.id, true, cx);
+    }));
+    cx.run_until_parked();
+    // Once checked, it joins the completed group in its original saved order.
+    let next = [open_second.id, done_first.id, open_first.id, done_second.id]
+        .map(|id| format!("checklist-item-{id}"));
+    let ys = next.each_ref().map(|sel| cx.debug_bounds(sel).unwrap().center().y);
+    assert!(ys.windows(2).all(|pair| pair[0] < pair[1]));
+    assert_eq!(store.checklist(task_id).unwrap().iter().map(|item| item.id).collect::<Vec<_>>(), saved_order);
+}
