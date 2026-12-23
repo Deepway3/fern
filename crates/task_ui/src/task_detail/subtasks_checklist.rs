@@ -17,12 +17,25 @@ fn sort_detail_subtasks(subtasks: &mut [Task]) {
         let time = task.end_time.or(if task.due_date == date { task.due_time } else { None });
         (date.is_none(), date, time)
     };
+    // The closed rows display the original scheduled date, not completion time.
+    // Sort that same date; only undated rows fall back to their actual closure.
+    let closed_key = |task: &Task, closed_at: i64| {
+        let (_, date, time) = open_key(task);
+        if date.is_some() {
+            (date, time, closed_at)
+        } else {
+            let completion = chrono::DateTime::from_timestamp_millis(closed_at)
+                .map(|value| value.with_timezone(&Local));
+            (completion.as_ref().map(|value| value.date_naive()),
+             completion.as_ref().map(|value| value.time()), closed_at)
+        }
+    };
     subtasks.sort_by(|left, right| {
         match (left.completed_at.or(left.wont_do_at), right.completed_at.or(right.wont_do_at)) {
             (None, None) => open_key(left).cmp(&open_key(right)),
             (None, Some(_)) => std::cmp::Ordering::Less,
             (Some(_), None) => std::cmp::Ordering::Greater,
-            (Some(left), Some(right)) => right.cmp(&left),
+            (Some(left_at), Some(right_at)) => closed_key(right, right_at).cmp(&closed_key(left, left_at)),
         }
     });
 }
@@ -574,11 +587,11 @@ impl TaskDetail {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{NaiveDate, NaiveTime};
+    use chrono::{NaiveDate, NaiveTime, TimeZone};
     use fern_core::Store;
 
     #[test]
-    fn custom_detail_subtasks_sort_by_finish_then_actual_completion() {
+    fn custom_detail_subtasks_sort_by_original_finish_and_undated_completion() {
         let store = Store::open_in_memory().unwrap();
         let parent = store.add_task("Parent").unwrap();
         let late = store.add_subtask(parent.id, "Late").unwrap();
@@ -589,6 +602,7 @@ mod tests {
         let early = store.add_subtask(parent.id, "Early").unwrap();
         let hard_deadline = store.add_subtask(parent.id, "Deadline only").unwrap();
         let afternoon = store.add_subtask(parent.id, "Afternoon").unwrap();
+        let completed_undated = store.add_subtask(parent.id, "Completed without date").unwrap();
 
         let day = |day| NaiveDate::from_ymd_opt(2026, 12, day).unwrap();
         store.set_due(late.id, Some(day(29)), None).unwrap();
@@ -604,6 +618,9 @@ mod tests {
         store.set_completed_at(completed_latest.id, 2000).unwrap();
         store.set_completed(completed_oldest.id, true).unwrap();
         store.set_completed_at(completed_oldest.id, 1000).unwrap();
+        store.set_completed(completed_undated.id, true).unwrap();
+        let completed_at = Local.with_ymd_and_hms(2026, 12, 26, 12, 0, 0).single().unwrap().timestamp_millis();
+        store.set_completed_at(completed_undated.id, completed_at).unwrap();
 
         let ids = |tasks: &[Task]| tasks.iter().map(|task| task.id).collect::<Vec<_>>();
         let mut detail = store.subtasks(parent.id).unwrap();
@@ -611,18 +628,18 @@ mod tests {
         sort_detail_subtasks(&mut detail);
         assert_eq!(ids(&detail), [
             early.id, afternoon.id, hard_deadline.id, ranged.id, late.id, undated.id,
-            completed_latest.id, completed_oldest.id,
+            completed_oldest.id, completed_undated.id, completed_latest.id,
         ]);
         assert_eq!(ids(&store.subtasks(parent.id).unwrap()), original_order);
 
-        // A newly completed task goes to the top of the closed group; reopening it restores
+        // A newly completed task joins the closed group by original scheduled date; reopening it restores
         // its chronological position among the open children.
         store.set_completed(early.id, true).unwrap();
         store.set_completed_at(early.id, 3000).unwrap();
         let mut detail = store.subtasks(parent.id).unwrap();
         sort_detail_subtasks(&mut detail);
-        assert_eq!(detail.iter().find(|task| task.is_completed()).unwrap().id, early.id);
-        assert_eq!(detail.last().unwrap().id, completed_oldest.id);
+        assert_eq!(ids(&detail.iter().filter(|task| task.is_completed()).cloned().collect::<Vec<_>>()),
+            [completed_oldest.id, completed_undated.id, early.id, completed_latest.id]);
         store.set_completed(early.id, false).unwrap();
         let mut detail = store.subtasks(parent.id).unwrap();
         sort_detail_subtasks(&mut detail);
