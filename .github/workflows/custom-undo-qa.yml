@@ -32,6 +32,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: fern-custom-undo-qa
+          cache-on-failure: true
       - name: Undo core and recurrence tests
         run: cargo test --locked -p desktop_common --lib undo::tests
       - name: Focused UI regression tests

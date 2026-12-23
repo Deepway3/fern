@@ -201,19 +201,6 @@ impl TodoView {
         if self.blocks_task_list_shortcuts(window, cx) || self.view == View::Trash {
             return;
         }
-        self.run_batch_undoable(clear_after, String::new(), cx, |store, ids| {
-            op(store, ids)?;
-            Ok(None)
-        });
-    }
-
-    pub(super) fn run_batch_undoable(
-        &mut self,
-        clear_after: bool,
-        label: String,
-        cx: &mut Context<Self>,
-        op: impl FnOnce(&Store, &[Id]) -> anyhow::Result<Option<crate::undo::UndoAction>>,
-    ) {
         let ids: Vec<Id> = self
             .selected_task_ids()
             .into_iter()
@@ -234,6 +221,19 @@ impl TodoView {
         clear_after: bool,
         cx: &mut Context<Self>,
         op: impl FnOnce(&Store, &[Id]) -> anyhow::Result<()>,
+    ) {
+        self.run_batch_undoable(clear_after, String::new(), cx, |store, ids| {
+            op(store, ids)?;
+            Ok(None)
+        });
+    }
+
+    pub(super) fn run_batch_undoable(
+        &mut self,
+        clear_after: bool,
+        label: String,
+        cx: &mut Context<Self>,
+        op: impl FnOnce(&Store, &[Id]) -> anyhow::Result<Option<crate::undo::UndoAction>>,
     ) {
         let ids: Vec<Id> = self
             .selected_task_ids()
