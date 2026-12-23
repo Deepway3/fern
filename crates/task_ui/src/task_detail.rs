@@ -271,7 +271,7 @@ impl TaskDetail {
         let new_item = cx.new(|cx| TextInput::new(Mode::SingleLine, strings.add_item, cx).without_cancel());
         let subtask_input = cx.new(|cx| TextInput::new(Mode::SingleLine, strings.add_subtask, cx).without_cancel());
         let time_input = cx.new(|cx| TextInput::new(Mode::SingleLine, strings.time_placeholder, cx).without_cancel());
-        let relative_days_input = cx.new(|cx| TextInput::new(Mode::SingleLine, "0", cx).without_cancel());
+        let relative_days_input = cx.new(|cx| TextInput::new(Mode::SingleLine, "", cx).without_cancel());
         let location_input = cx.new(|cx| TextInput::new(Mode::SingleLine, strings.location_placeholder, cx).without_cancel());
         let comment_input = cx.new(|cx| TextInput::new(Mode::SingleLine, strings.write_comment, cx));
 

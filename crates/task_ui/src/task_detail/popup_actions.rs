@@ -116,8 +116,15 @@ impl TaskDetail {
                 if let Some(input) = &self.tz_input {
                     input.update(cx, |input, cx| input.set_text("", cx));
                 }
-                self.relative_days_input.update(cx, |input, cx| input.set_text("", cx));
                 self.session.due_draft = self.session.task.as_ref().map(|task| self.due_preview(task, today));
+                let days = self.session.due_draft.as_ref().and_then(|draft| draft.date)
+                    .map(|date| (date - today).num_days().to_string()).unwrap_or_default();
+                // Display the actual date offset as a hint, leaving the entry empty
+                // so typing replaces it without selecting or deleting the hint.
+                self.relative_days_input.update(cx, |input, cx| {
+                    input.set_text("", cx);
+                    input.set_placeholder(days, cx);
+                });
             }
             Popup::Deadline => {
                 let today = Local::now().date_naive();
@@ -525,12 +532,16 @@ impl TaskDetail {
             let old_horizon = draft.horizon;
             change(draft);
             if old_date != draft.date || old_tab != draft.tab || old_horizon != draft.horizon {
+                let today = Local::now().date_naive();
                 let typed = self.relative_days_input.read(cx).text();
-                let matches = due_picker::relative_days_date(Local::now().date_naive(), typed)
+                let matches = due_picker::relative_days_date(today, typed)
                     .is_some_and(|date| Some(date) == draft.date);
-                if !typed.is_empty() && (!matches || draft.tab != due_picker::DueTab::Date) {
-                    self.relative_days_input.update(cx, |input, cx| input.set_text("", cx));
-                }
+                let clear = !typed.is_empty() && (!matches || draft.tab != due_picker::DueTab::Date);
+                let days = draft.date.map(|date| (date - today).num_days().to_string()).unwrap_or_default();
+                self.relative_days_input.update(cx, |input, cx| {
+                    if clear { input.set_text("", cx); }
+                    input.set_placeholder(days, cx);
+                });
             }
             let timed = draft.time.is_some();
             if !draft.reminders_changed

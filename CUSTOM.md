@@ -33,7 +33,7 @@ Current custom base: upstream v0.4.2 (`81f71bf8b23d2d27d3ba40ffa9db3600117af820`
 | F18 | Right detail subtasks have the shared task context menu (right-click or ellipsis before Unlink Parent). Duplicate New uses regular duplication, moving an overdue original scheduled end or standalone deadline to seven days from now, preserving duration and other properties. |
 | F19 | Task-list Undo keeps one operation while Fern remains open, even after its toast hides. Shared task completion (including repeating occurrences), reopening, Trash/restore, bulk actions and the right detail checklist record exact affected state; conflicts prevent partial reversal. Permanent deletion, text editor history, and unrelated calendar/project/tag edits remain outside the extended Undo. Duplicate New appears between Duplicate and Copy Link in both context menus. |
 
-| F20 | Date tab: enter a number of days from today under the calendar. A calculated Sunday becomes the previous Saturday, while manual Sunday picks, Deadline and other date routes remain unchanged. The date is saved only by OK. |
+| F20 | Date tab: enter a number of days from today under the calendar. A calculated Sunday becomes the previous Saturday, while manual Sunday picks, Deadline and other date routes remain unchanged. The date is saved only by OK. The field hints the actual signed day offset of the selected date, and remains empty for direct typing. |
 
 F08 (calendar performance) and F09 (general list drag-and-drop) are deferred by the owner.
 
