@@ -45,6 +45,7 @@ pub enum IconName {
     Clock,
     Code,
     Copy,
+    CopyNew,
     CornerDownRight,
     Ellipsis,
     Eye,

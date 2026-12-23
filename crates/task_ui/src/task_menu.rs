@@ -400,7 +400,7 @@ pub fn render<V: 'static>(
         .child(div().py_1().child(Divider::horizontal()))
         .child(item("task-menu-duplicate", IconName::Copy, strings.duplicate, MenuAction::Duplicate, cx))
         .child(item("task-menu-link", IconName::Link, strings.copy_link, MenuAction::CopyLink, cx))
-        .child(item("task-menu-duplicate-new", IconName::Copy, "Duplicate New", MenuAction::DuplicateNew, cx))
+        .child(item("task-menu-duplicate-new", IconName::CopyNew, "Duplicate New", MenuAction::DuplicateNew, cx))
         .child(div().py_1().child(Divider::horizontal()))
         .child(item("task-menu-sticky", IconName::StickyNote, strings.open_sticky_note, MenuAction::StickyNote, cx))
         .when(can_convert, |el| {
