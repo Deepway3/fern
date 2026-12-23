@@ -1026,7 +1026,6 @@ impl TodoView {
         let row = div()
             .id(ElementId::Uuid(id))
             .debug_selector(move || format!("task-row-{id}"))
-            .group(group.clone())
             .relative()
             .when(is_being_dragged, |el| el.opacity(0.45))
             .when_some(drop_indicator, |el, plan| {
@@ -1038,7 +1037,7 @@ impl TodoView {
             .rounded(px(6.))
             .cursor_pointer()
             .when(selected, |el| el.bg(theme.colors().ghost_element_selected))
-            .when(!selected, |el| el.hover(|s| s.bg(theme.colors().ghost_element_hover)))
+            .when(!selected, |el| el.group_hover(group.clone(), |s| s.bg(theme.colors().ghost_element_hover)))
             .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                 if cx.has_active_drag()
                     || this.title_edit.as_ref().is_some_and(|(editing, _, _)| *editing == id)
@@ -1430,14 +1429,14 @@ impl TodoView {
         // width one drag hitbox (including both margins and subproject indent).
         let row_drag_group = SharedString::from(format!("task-drag-row-{id}"));
         div()
-            .id(row_drag_group.clone())
+            .id(row_drag_group)
             .w_full()
             .relative()
-            .group(row_drag_group.clone())
+            .group(group.clone())
             .debug_selector(move || format!("task-drag-row-{id}"))
             .when(draggable, |el| {
                 let view = cx.entity().downgrade();
-                el.on_drag(dragged, move |dragged, cursor_offset, window, cx| {
+                el.cursor_pointer().on_drag(dragged, move |dragged, cursor_offset, window, cx| {
                     let dragged_id = dragged.id;
                     let fallback_x = window.mouse_position().x;
                     view.update(cx, |this, cx| {
@@ -1468,9 +1467,9 @@ impl TodoView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .cursor_grab()
+                        .cursor_pointer()
                         .opacity(0.)
-                        .group_hover(row_drag_group, |s| s.opacity(1.))
+                        .group_hover(group, |s| s.opacity(1.))
                         .child(Icon::new(IconName::Menu).size(IconSize::XSmall).color(Color::Muted)),
                 )
             })
