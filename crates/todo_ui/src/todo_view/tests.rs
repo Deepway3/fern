@@ -4635,3 +4635,57 @@ fn custom_tag_project_view_preserves_nested_filtered_tasks(cx: &mut TestAppConte
     assert_eq!(store.task(child.id).unwrap().unwrap().parent_id, Some(parent.id));
     assert_eq!(store.task(excluded.id).unwrap().unwrap().parent_id, Some(parent.id));
 }
+
+#[gpui::test]
+fn custom_task_drag_grip_and_full_row_margins(cx: &mut TestAppContext) {
+    use gpui::size;
+
+    let store = Rc::new(Store::open_in_memory().unwrap());
+    let parent = store.add_task("Parent").unwrap();
+    let child = store.add_subtask(parent.id, "Child").unwrap();
+    cx.update(|cx| {
+        theme::init(cx);
+        cx.set_global(i18n::CurrentLocale(i18n::Locale::En));
+        assert!(crate::keymap::load_default(&assets::Assets, cx).unwrap().is_empty());
+    });
+    let (view, cx) = cx.add_window_view(|window, cx| TodoView::new(store.clone(), window, cx));
+    cx.simulate_resize(size(px(1100.), px(700.)));
+    cx.run_until_parked();
+
+    let bounds = |cx: &mut gpui::VisualTestContext, selector: String| {
+        let selector: &'static str = selector.leak();
+        cx.debug_bounds(selector).unwrap_or_else(|| panic!("missing {selector}"))
+    };
+    let drag = |cx: &mut gpui::VisualTestContext, from: gpui::Point<Pixels>, to: gpui::Point<Pixels>| {
+        let modifiers = Modifiers::default();
+        cx.simulate_mouse_move(from, None, modifiers);
+        cx.simulate_mouse_down(from, MouseButton::Left, modifiers);
+        cx.simulate_mouse_move(point(from.x + px(6.), from.y), Some(MouseButton::Left), modifiers);
+        cx.simulate_mouse_move(to, Some(MouseButton::Left), modifiers);
+        cx.run_until_parked();
+        cx.simulate_mouse_up(to, MouseButton::Left, modifiers);
+        cx.run_until_parked();
+    };
+    let grip = bounds(cx, format!("task-drag-grip-{}", child.id));
+    let full = bounds(cx, format!("task-drag-row-{}", child.id));
+    let visual = bounds(cx, format!("task-row-{}", child.id));
+    assert_eq!(grip.left(), full.left());
+    assert!(grip.center().x < visual.left() && full.right() > visual.right());
+    let parent_row = bounds(cx, format!("task-row-{}", parent.id));
+    drag(cx, grip.center(), point(grip.center().x, parent_row.top() + px(6.)));
+    assert_eq!(store.task(child.id).unwrap().unwrap().parent_id, None);
+    cx.update(|_, cx| assert!(view.read(cx).title_edit.is_none()));
+
+    // The right margin is draggable as well, without altering the visual row.
+    let full = bounds(cx, format!("task-drag-row-{}", child.id));
+    let parent_row = bounds(cx, format!("task-row-{}", parent.id));
+    let right = point(full.right() - px(7.), full.center().y);
+    drag(cx, right, point(right.x, parent_row.bottom() - px(6.)));
+    assert_eq!(store.task(child.id).unwrap().unwrap().parent_id, None);
+    cx.update(|_, cx| assert_eq!(view.read(cx).visible_task_ids(i18n::t(cx), cx), vec![parent.id, child.id]));
+
+    // Horizontal movement from the new hitbox must still use the real start x.
+    let grip = bounds(cx, format!("task-drag-grip-{}", child.id));
+    drag(cx, grip.center(), point(grip.center().x + px(48.), grip.center().y));
+    assert_eq!(store.task(child.id).unwrap().unwrap().parent_id, Some(parent.id));
+}
