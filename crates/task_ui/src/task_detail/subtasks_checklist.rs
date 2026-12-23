@@ -416,6 +416,17 @@ impl TaskDetail {
         v_flex()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(total > 0, |el| el.child(Self::render_progress_bar(done_count, total, &theme, sticky)))
+            .when(can_add, |el| {
+                el.child(
+                    h_flex()
+                        .debug_selector(|| "task-detail-add-subtask".to_string())
+                        .min_h(px(30.))
+                        .px_2()
+                        .gap_2()
+                        .child(Icon::new(IconName::Plus).size(IconSize::Small).when_some(sticky, |i, t| i.color(t.muted)))
+                        .child(div().flex_1().child(self.subtask_input.clone())),
+                )
+            })
             .children(self.session.subtasks.iter().map(|subtask| {
                 let id = subtask.id;
                 let done = subtask.is_completed();
@@ -553,16 +564,6 @@ impl TaskDetail {
                         })),
                 )
             }))
-            .when(can_add, |el| {
-                el.child(
-                    h_flex()
-                        .min_h(px(30.))
-                        .px_2()
-                        .gap_2()
-                        .child(Icon::new(IconName::Plus).size(IconSize::Small).when_some(sticky, |i, t| i.color(t.muted)))
-                        .child(div().flex_1().child(self.subtask_input.clone())),
-                )
-            })
     }
 }
 
