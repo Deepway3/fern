@@ -1085,6 +1085,16 @@ impl TodoView {
         if self.is_task_read_only(&task) {
             return;
         }
+        if matches!(action, MenuAction::WontDo) {
+            let result = crate::undo::task_states(&self.store, &[id], ||
+                self.store.set_wont_do(id, !task.is_wont_do()));
+            if let Some(Some(undo)) = self.check(result) {
+                let label = if task.is_wont_do() { i18n::t(cx).batch_reopen } else { i18n::t(cx).mark_wont_do }.to_owned();
+                self.offer_undo(undo, label, cx);
+            }
+            self.reload(cx);
+            return;
+        }
         if let Some(result) = task_menu::apply(&self.store, &task, action, Self::today()) {
             self.check(result);
             self.reload(cx);

@@ -14,6 +14,137 @@ use crate::recurrence::Recurrence;
 
 use super::{DATE_FORMAT, SNOOZE_FORMAT, Store, TIME_FORMAT, now_ms, parse_uuid};
 
+/// Exact fields changed by closing, reopening or moving a task to/from Trash.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaskUndoState {
+    id: Id,
+    parent_id: Option<String>,
+    deleted_at: Option<i64>,
+    completed_at: Option<i64>,
+    wont_do_at: Option<i64>,
+    in_progress_at: Option<i64>,
+    snoozed_until: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaskUndoChange {
+    before: TaskUndoState,
+    after: TaskUndoState,
+}
+
+impl Store {
+    fn task_undo_state(&self, id: Id) -> Result<Option<TaskUndoState>> {
+        Ok(self.conn.query_row(
+            "SELECT parent_id, deleted_at, completed_at, wont_do_at, in_progress_at, snoozed_until FROM tasks WHERE id = ?1",
+            [id.to_string()],
+            |row| Ok(TaskUndoState {
+                id, parent_id: row.get(0)?, deleted_at: row.get(1)?,
+                completed_at: row.get(2)?, wont_do_at: row.get(3)?,
+                in_progress_at: row.get(4)?, snoozed_until: row.get(5)?,
+            }),
+        ).optional()?)
+    }
+
+    /// The existing transaction boundary, used for a single logical desktop undo operation.
+    pub fn task_undo_transaction<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.in_tx(f)
+    }
+
+    /// Capture only the affected task family, not the database. Closing can cascade down;
+    /// reopening can cascade up. The original mutation remains the source of truth.
+    pub fn capture_task_undo<T>(&self, ids: &[Id], f: impl FnOnce() -> Result<T>) -> Result<(T, Vec<TaskUndoChange>)> {
+        self.in_tx(|| {
+            let mut family = HashSet::new();
+            for &id in ids {
+                family.insert(id);
+                family.extend(self.descendants(id)?);
+                family.extend(self.ancestors(id)?);
+            }
+            let mut ids: Vec<_> = family.into_iter().collect();
+            ids.sort_unstable();
+            let before = ids.into_iter()
+                .map(|id| self.task_undo_state(id))
+                .collect::<Result<Vec<_>>>()?;
+            let result = f()?;
+            let mut changes = Vec::new();
+            for before in before.into_iter().flatten() {
+                let after = self.task_undo_state(before.id)?
+                    .ok_or_else(|| anyhow::anyhow!("Task disappeared during status change"))?;
+                changes.push(TaskUndoChange { before, after });
+            }
+            if changes.iter().all(|change| change.before == change.after) {
+                changes.clear();
+            }
+            Ok((result, changes))
+        })
+    }
+
+    /// Restore the exact previous status, including children already in Trash or completed.
+    /// A conflicting subsequent change cancels the entire operation, never a partial undo.
+    pub fn apply_task_undo(&self, changes: &[TaskUndoChange], redo: bool) -> Result<()> {
+        self.in_tx(|| {
+            for change in changes {
+                let expected = if redo { &change.before } else { &change.after };
+                anyhow::ensure!(self.task_undo_state(expected.id)?.as_ref() == Some(expected),
+                    "This task has changed since the recorded action. Undo/Redo was not applied.");
+            }
+            // Validate parent changes before writing; an intervening move must not make a cycle.
+            for change in changes {
+                let (expected, target) = if redo { (&change.before, &change.after) } else { (&change.after, &change.before) };
+                if expected.parent_id != target.parent_id && let Some(parent) = &target.parent_id {
+                    let parent = Uuid::parse_str(parent)?;
+                    anyhow::ensure!(self.task(parent)?.is_some() && parent != target.id
+                        && !self.ancestors(parent)?.contains(&target.id),
+                        "The original parent is no longer available for Undo/Redo.");
+                }
+            }
+            for change in changes {
+                if change.before == change.after { continue; }
+                let target = if redo { &change.after } else { &change.before };
+                self.conn.execute(
+                    "UPDATE tasks SET parent_id = ?2, deleted_at = ?3, completed_at = ?4, wont_do_at = ?5, in_progress_at = ?6, snoozed_until = ?7 WHERE id = ?1",
+                    params![target.id.to_string(), target.parent_id, target.deleted_at, target.completed_at,
+                        target.wont_do_at, target.in_progress_at, target.snoozed_until],
+                )?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Guard a repeating occurrence, particularly the copy that Undo would delete.
+    /// Include actual rows (even fields not projected by Task) and dependent records.
+    pub fn repeat_undo_guard(&self, ids: &[Id]) -> Result<String> {
+        let mut stamp = String::new();
+        for id in ids {
+            let id = id.to_string();
+            for sql in [
+                "SELECT * FROM tasks WHERE id = ?1",
+                "SELECT * FROM tasks WHERE parent_id = ?1 ORDER BY id",
+                "SELECT * FROM checklist_items WHERE task_id = ?1 ORDER BY id",
+                "SELECT * FROM task_tags WHERE task_id = ?1 ORDER BY tag",
+                "SELECT * FROM task_attachments WHERE task_id = ?1 ORDER BY id",
+                "SELECT * FROM task_comments WHERE task_id = ?1 ORDER BY id",
+            ] {
+                let mut stmt = self.conn.prepare_cached(sql)?;
+                let columns: Vec<_> = (0..stmt.column_count())
+                    .filter(|&index| stmt.column_name(index).ok() != Some("modified_at"))
+                    .collect();
+                let mut rows = stmt.query([&id])?;
+                stamp.push_str(sql);
+                while let Some(row) = rows.next()? {
+                    for &index in &columns {
+                        use std::fmt::Write as _;
+                        // Value's Debug includes types and escapes strings; not a persisted format.
+                        let _ = write!(&mut stamp, "{:?};", row.get::<_, rusqlite::types::Value>(index)?);
+                    }
+                    stamp.push('\n');
+                }
+            }
+        }
+        Ok(stamp)
+    }
+}
+
 const INSERT_REPEAT_SNAPSHOT_SQL: &str = concat!(
     "INSERT INTO tasks (",
     task_columns!(),

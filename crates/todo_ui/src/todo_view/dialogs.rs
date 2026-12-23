@@ -690,8 +690,10 @@ impl TodoView {
     }
 
     pub(super) fn restore(&mut self, id: Id, cx: &mut Context<Self>) {
-        let result = self.store.restore_task(id);
-        self.check(result);
+        let result = crate::undo::task_states(&self.store, &[id], || self.store.restore_task(id));
+        if let Some(Some(action)) = self.check(result) {
+            self.offer_undo(action, i18n::t(cx).restore.to_owned(), cx);
+        }
         self.reload(cx);
     }
 

@@ -1,12 +1,111 @@
 use std::collections::HashMap;
 
 use anyhow::Result;
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
 use crate::model::{ChecklistItem, Id};
 
 use super::{Store, now_ms, parse_uuid};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ChecklistUndoRow {
+    id: String,
+    task_id: String,
+    title: String,
+    sort_order: i64,
+    completed_at: Option<i64>,
+    created_at: i64,
+    mappings: Vec<(String, String)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChecklistUndoChange {
+    id: Id,
+    before: Option<ChecklistUndoRow>,
+    after: Option<ChecklistUndoRow>,
+}
+
+impl Store {
+    fn checklist_undo_row(&self, id: Id) -> Result<Option<ChecklistUndoRow>> {
+        let id = id.to_string();
+        let row: Option<ChecklistUndoRow> = self.conn.query_row(
+            "SELECT task_id, title, sort_order, completed_at, created_at FROM checklist_items WHERE id = ?1",
+            [&id], |r| Ok(ChecklistUndoRow {
+                id: id.clone(), task_id: r.get(0)?, title: r.get(1)?,
+                sort_order: r.get(2)?, completed_at: r.get(3)?, created_at: r.get(4)?,
+                mappings: Vec::new(),
+            }),
+        ).optional()?;
+        let Some(mut row) = row else { return Ok(None) };
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT copy_id, source_id FROM repeat_checklist_copies WHERE copy_id = ?1 OR source_id = ?1 ORDER BY copy_id",
+        )?;
+        row.mappings = stmt.query_map([&id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(Some(row))
+    }
+
+    pub fn capture_checklist_undo(&self, ids: &[Id], f: impl FnOnce() -> Result<()>) -> Result<Vec<ChecklistUndoChange>> {
+        self.in_tx(|| {
+            let before = ids.iter().map(|&id| self.checklist_undo_row(id))
+                .collect::<Result<Vec<_>>>()?;
+            f()?;
+            let mut changes = Vec::new();
+            for (&id, before) in ids.iter().zip(before) {
+                let after = self.checklist_undo_row(id)?;
+                if before != after {
+                    changes.push(ChecklistUndoChange { id, before, after });
+                }
+            }
+            Ok(changes)
+        })
+    }
+
+    pub fn apply_checklist_undo(&self, changes: &[ChecklistUndoChange], redo: bool) -> Result<()> {
+        self.in_tx(|| {
+            for change in changes {
+                let (expected, target) = if redo { (&change.before, &change.after) } else { (&change.after, &change.before) };
+                anyhow::ensure!(&self.checklist_undo_row(change.id)? == expected,
+                    "This checklist changed. Undo/Redo was not applied.");
+                if let Some(row) = target {
+                    let owner = self.task(Uuid::parse_str(&row.task_id)?)?;
+                    anyhow::ensure!(owner.is_some_and(|task| !task.is_deleted()), "The checklist's task is no longer available.");
+                }
+            }
+            for change in changes {
+                let target = if redo { &change.after } else { &change.before };
+                if let Some(row) = target {
+                    self.conn.execute(
+                        "INSERT INTO checklist_items (id, task_id, title, sort_order, completed_at, created_at)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                         ON CONFLICT(id) DO UPDATE SET completed_at = excluded.completed_at",
+                        params![row.id, row.task_id, row.title, row.sort_order, row.completed_at, row.created_at],
+                    )?;
+                } else {
+                    self.conn.execute("DELETE FROM checklist_items WHERE id = ?1", [change.id.to_string()])?;
+                }
+            }
+            // Restore recurrence associations only after all of the checklist rows exist.
+            for change in changes {
+                let target = if redo { &change.after } else { &change.before };
+                if let Some(row) = target {
+                    for (copy, source) in &row.mappings {
+                        self.conn.execute(
+                            "INSERT INTO repeat_checklist_copies (copy_id, source_id) VALUES (?1, ?2)
+                             ON CONFLICT(copy_id) DO NOTHING", params![copy, source],
+                        )?;
+                        let mapped: String = self.conn.query_row(
+                            "SELECT source_id FROM repeat_checklist_copies WHERE copy_id = ?1", [copy], |r| r.get(0),
+                        )?;
+                        anyhow::ensure!(&mapped == source, "The checklist recurrence association changed.");
+                    }
+                }
+            }
+            Ok(())
+        })
+    }
+}
 
 impl Store {
     /// The task's checklist in display order.

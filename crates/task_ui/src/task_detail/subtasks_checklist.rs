@@ -113,7 +113,22 @@ impl TaskDetail {
         if self.is_read_only() {
             return;
         }
-        self.save(cx, |store, _| store.set_completed(id, completed));
+        let label = if completed {
+            self.session.store.task(id).ok().flatten()
+                .map(|task| i18n::t(cx).undo_completed.replace("{title}", &task.title))
+                .unwrap_or_else(|| i18n::t(cx).batch_complete.to_owned())
+        } else {
+            i18n::t(cx).batch_reopen.to_owned()
+        };
+        self.save_undoable(label, cx, |store, _| {
+            if completed {
+                let Some(task) = store.task(id)? else { return Ok(None) };
+                if task.is_completed() || task.is_deleted() { return Ok(None); }
+                crate::undo::complete(store, &task).map(Some)
+            } else {
+                crate::undo::task_states(store, &[id], || store.set_completed(id, false))
+            }
+        });
         if completed {
             desktop_common::sound::play_complete(cx);
         }
@@ -206,7 +221,9 @@ impl TaskDetail {
                 item.completed = completed;
             }
         }) {
-            self.save(cx, |store, _| store.set_checklist_item_completed(id, completed));
+            let label = if completed { i18n::t(cx).batch_complete } else { i18n::t(cx).batch_reopen }.to_owned();
+            self.save_undoable(label, cx, |store, _| crate::undo::checklist_states(store, &[id],
+                || store.set_checklist_item_completed(id, completed)));
         }
         if completed {
             desktop_common::sound::play_complete(cx);
@@ -219,7 +236,8 @@ impl TaskDetail {
             return;
         }
         if !self.edit_draft(cx, |_, draft| draft.checklist.retain(|item| item.id != id)) {
-            self.save(cx, |store, _| store.delete_checklist_item(id));
+            self.save_undoable(i18n::t(cx).delete.to_owned(), cx, |store, _|
+                crate::undo::checklist_states(store, &[id], || store.delete_checklist_item(id)));
         }
         self.sync_checklist(cx);
     }
@@ -238,7 +256,8 @@ impl TaskDetail {
             return;
         }
         if !self.edit_draft(cx, |_, draft| edit_draft(&mut draft.checklist)) {
-            self.save(cx, move |store, _| apply_store(store, done_ids));
+            self.save_undoable(i18n::t(cx).batch_reopen.to_owned(), cx, move |store, _|
+                crate::undo::checklist_states(store, &done_ids, || apply_store(store, done_ids.clone())));
         }
         self.sync_checklist(cx);
     }

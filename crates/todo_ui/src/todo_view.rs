@@ -254,7 +254,7 @@ pub struct TodoView {
     cached_suggestions: fern_core::suggest::Suggestions,
     section_rename: Option<(Id, Entity<TextInput>)>,
     title_edit: Option<(Id, Entity<TextInput>, gpui::Subscription)>,
-    undo: Option<(crate::undo::UndoAction, String, gpui::Task<()>)>,
+    undo: Option<(crate::undo::UndoAction, String, Option<gpui::Task<()>>)>,
     redo: Option<(crate::undo::UndoAction, String)>,
     filters: Vec<(fern_core::SmartFilter, usize)>,
     preferences: fern_core::Preferences,
@@ -1385,7 +1385,7 @@ impl Render for TodoView {
                     && self.is_multi_selecting()
                     && (popup_details || ((timeline_view || kanban_only) && self.list_activity.is_none())),
                 |el| {
-                    let bottom = if self.undo.is_some() { px(72.) } else { px(24.) };
+                    let bottom = if self.undo.as_ref().is_some_and(|(_, _, timer)| timer.is_some()) { px(72.) } else { px(24.) };
                     el.child(
                         div()
                             .absolute()
@@ -1399,7 +1399,7 @@ impl Render for TodoView {
                 },
             )
             .when_some(self.overlays.filter_edit.as_ref().map(|edit| self.render_filter_edit(edit, window, cx)), |el, dialog| el.child(dialog))
-            .when_some(self.undo.as_ref().map(|(_, label, _)| label.clone()), |el, label| {
+            .when_some(self.undo.as_ref().and_then(|(_, label, timer)| timer.as_ref().map(|_| label.clone())), |el, label| {
                 el.child(self.render_undo_toast(label, strings, &theme, cx))
             })
             .children(self.render_context_menu(strings, cx))

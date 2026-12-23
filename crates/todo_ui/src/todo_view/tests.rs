@@ -4739,3 +4739,38 @@ fn custom_subtask_context_menu_both_clicks_and_duplicate_new(cx: &mut TestAppCon
         assert_eq!(v.selected, Some(parent.id));
     });
 }
+
+#[gpui::test]
+fn custom_undo_survives_toast_and_covers_batch_and_trash_drop(cx: &mut TestAppContext) {
+    let store = Rc::new(Store::open_in_memory().unwrap());
+    let a = store.add_task("A").unwrap();
+    let b = store.add_task("B").unwrap();
+    cx.update(|cx| {
+        theme::init(cx);
+        cx.set_global(i18n::CurrentLocale(i18n::Locale::En));
+        assert!(crate::keymap::load_default(&assets::Assets, cx).unwrap().is_empty());
+    });
+    let (view, cx) = cx.add_window_view(|window, cx| TodoView::new(store.clone(), window, cx));
+    cx.update(|_, cx| view.update(cx, |v, cx| {
+        v.drop_on_view(View::Trash, a.id, cx);
+        assert!(v.undo.as_ref().is_some_and(|(_, _, timer)| timer.is_some()));
+    }));
+    cx.run_until_parked();
+    cx.executor().advance_clock(std::time::Duration::from_secs(30));
+    cx.run_until_parked();
+    cx.update(|_, cx| view.update(cx, |v, cx| {
+        assert!(v.undo.as_ref().is_some_and(|(_, _, timer)| timer.is_none()));
+        v.apply_undo(cx);
+    }));
+    assert!(!store.task(a.id).unwrap().unwrap().is_deleted());
+    cx.update(|_, cx| view.update(cx, |v, cx| {
+        v.multi_selected.extend([a.id, b.id]);
+        v.run_batch_undoable(true, "Delete".into(), cx, |store, ids|
+            crate::undo::task_states(store, ids, || store.batch_delete(ids)));
+    }));
+    assert!(store.task(a.id).unwrap().unwrap().is_deleted());
+    assert!(store.task(b.id).unwrap().unwrap().is_deleted());
+    cx.update(|_, cx| view.update(cx, |v, cx| v.apply_undo(cx)));
+    assert!(!store.task(a.id).unwrap().unwrap().is_deleted());
+    assert!(!store.task(b.id).unwrap().unwrap().is_deleted());
+}

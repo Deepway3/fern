@@ -1012,6 +1012,26 @@ impl TaskDetail {
         cx.emit(TaskUpdated);
     }
 
+    pub(super) fn save_undoable(
+        &mut self,
+        label: String,
+        cx: &mut Context<Self>,
+        write: impl FnOnce(&Store, Id) -> anyhow::Result<Option<crate::undo::UndoAction>>,
+    ) {
+        if self.session.draft.is_some() || self.is_read_only() { return; }
+        self.flush_pending_text_edits(cx);
+        let Some(id) = self.task_id() else { return };
+        match write(&self.session.store, id) {
+            Ok(action) => {
+                if let Some(action) = action {
+                    cx.emit(Undoable(action, label));
+                }
+                cx.emit(TaskUpdated);
+            }
+            Err(err) => desktop_common::logging::log_error("task_detail", format!("failed to save the task: {err:#}")),
+        }
+    }
+
     fn save_text(&mut self, cx: &mut Context<Self>, field: TaskTextField) {
         if self.session.draft.is_some() {
             return;
@@ -1086,7 +1106,8 @@ impl TaskDetail {
     }
 
     pub(super) fn restore(&mut self, cx: &mut Context<Self>) {
-        self.save(cx, |store, id| store.restore_task(id));
+        self.save_undoable(i18n::t(cx).restore.to_owned(), cx, |store, id|
+            crate::undo::task_states(store, &[id], || store.restore_task(id)));
     }
 
     pub(super) fn delete_forever(&mut self, cx: &mut Context<Self>) {
@@ -1108,7 +1129,9 @@ impl TaskDetail {
             return;
         }
         let wont_do = self.session.task.as_ref().is_some_and(|t| t.is_wont_do());
-        self.menu_action(cx, |store, id| store.set_wont_do(id, !wont_do));
+        self.close_popup(cx);
+        self.save_undoable(i18n::t(cx).batch_reopen.to_owned(), cx, |store, id|
+            crate::undo::task_states(store, &[id], || store.set_wont_do(id, !wont_do)));
     }
 
     pub(super) fn toggle_in_progress(&mut self, cx: &mut Context<Self>) {
@@ -1161,21 +1184,29 @@ impl TaskDetail {
         let mut undo = None;
         // Unchecking a "Won't Do" task reopens it.
         let result = if task.is_wont_do() {
-            self.session.store.set_wont_do(task.id, false)
+            crate::undo::task_states(&self.session.store, &[task.id], || self.session.store.set_wont_do(task.id, false))
+                .map(|action| undo = action)
         } else if completed {
             crate::undo::complete(&self.session.store, task).map(|action| undo = Some(action))
         } else {
-            self.session.store.set_completed(task.id, false)
+            crate::undo::task_states(&self.session.store, &[task.id], || self.session.store.set_completed(task.id, false))
+                .map(|action| undo = action)
         };
         if let Err(err) = result {
             desktop_common::logging::log_error("task_detail", format!("failed to update the task: {err:#}"));
             return;
         }
         if let Some(action) = undo {
-            let label = i18n::t(cx).undo_completed.replace("{title}", &task.title);
+            let label = if completed && !task.is_wont_do() {
+                i18n::t(cx).undo_completed.replace("{title}", &task.title)
+            } else {
+                i18n::t(cx).batch_reopen.to_owned()
+            };
             cx.emit(Undoable(action, label));
-            crate::completion_mark::record(task.id, cx);
-            desktop_common::sound::play_complete(cx);
+            if completed && !task.is_wont_do() {
+                crate::completion_mark::record(task.id, cx);
+                desktop_common::sound::play_complete(cx);
+            }
         }
         if let Ok(Some(fresh)) = self.session.store.task(task.id) {
             *task = fresh;

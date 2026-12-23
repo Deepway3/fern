@@ -204,7 +204,7 @@ impl TodoView {
                     .iter()
                     .filter_map(|id| self.tasks.iter().find(|t| t.id == *id))
                     .all(Task::is_completed);
-            self.run_batch(false, cx, move |store, ids| store.batch_complete(ids, !all_completed));
+            self.run_batch_undoable(false, (if all_completed { i18n::t(cx).batch_reopen } else { i18n::t(cx).batch_complete }).to_owned(), cx, move |store, ids| crate::undo::complete_many(store, ids, !all_completed));
             return;
         }
         if let Some(id) = self.active_task_id() {
@@ -306,7 +306,7 @@ impl TodoView {
             return;
         }
         if self.is_multi_selecting() {
-            self.run_batch(true, cx, |store, ids| store.batch_delete(ids));
+            self.run_batch_undoable(true, i18n::t(cx).delete.to_owned(), cx, |store, ids| crate::undo::task_states(store, ids, || store.batch_delete(ids)));
             return;
         }
         let Some(id) = self.active_task_id() else { return };
@@ -759,9 +759,11 @@ impl TodoView {
                 self.finish_complete_task(&task, cx);
             }
             _ => {
-                let result =
-                    if wont_do { self.store.set_wont_do(id, false) } else { self.store.set_completed(id, completed) };
-                self.check(result);
+                let result = crate::undo::task_states(&self.store, &[id], ||
+                    if wont_do { self.store.set_wont_do(id, false) } else { self.store.set_completed(id, completed) });
+                if let Some(Some(action)) = self.check(result) {
+                    self.offer_undo(action, i18n::t(cx).batch_reopen.to_owned(), cx);
+                }
             }
         }
         self.reload(cx);
@@ -815,14 +817,16 @@ impl TodoView {
             cx.background_executor().timer(std::time::Duration::from_secs(5)).await;
             this.update(cx, |this, cx| {
                 if this.undo.as_ref().is_some_and(|(a, _, _)| *a == expected) {
-                    this.undo = None;
+                    if let Some((_, _, toast)) = this.undo.as_mut() {
+                        *toast = None;
+                    }
                     cx.notify();
                 }
             })
             .ok();
         });
         self.redo = None;
-        self.undo = Some((action, label, timer));
+        self.undo = Some((action, label, Some(timer)));
         cx.notify();
     }
 
@@ -860,10 +864,10 @@ impl TodoView {
             return;
         }
         let title = self.tasks.iter().find(|t| t.id == id).map(|t| t.title.clone()).unwrap_or_default();
-        let result = self.store.delete_task(id);
-        if self.check(result).is_some() {
+        let result = crate::undo::task_states(&self.store, &[id], || self.store.delete_task(id));
+        if let Some(Some(action)) = self.check(result) {
             let label = i18n::t(cx).undo_deleted.replace("{title}", &title);
-            self.offer_undo(crate::undo::UndoAction::Restore(id), label, cx);
+            self.offer_undo(action, label, cx);
         }
         self.reload(cx);
     }
@@ -921,8 +925,17 @@ impl TodoView {
             View::Today | View::Next7Days => self.store.move_dates(id, today),
             View::Tomorrow => self.store.move_dates(id, today + Duration::days(1)),
             View::Completed => self.complete_task_from_drop(&existing, cx).map(|_| ()),
-            View::WontDo => self.store.set_wont_do(id, true),
-            View::Trash => self.store.delete_task(id),
+            View::WontDo => {
+                let result = crate::undo::task_states(&self.store, &[id], || self.store.set_wont_do(id, true));
+                if let Some(Some(action)) = self.check(result) {
+                    self.offer_undo(action, i18n::t(cx).mark_wont_do.to_owned(), cx);
+                }
+                Ok(())
+            },
+            View::Trash => {
+                self.delete(id, cx);
+                return;
+            },
             View::Day(day) => self.store.move_dates(id, *day),
             View::All | View::Search(_) | View::Filter(_) | View::Summary => Ok(()),
         };

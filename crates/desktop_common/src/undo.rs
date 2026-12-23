@@ -1,8 +1,9 @@
 //! "Undo" after completing or deleting a task: what to revert and how.
 
 use anyhow::Result;
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::NaiveDate;
 use fern_core::{Horizon, Id, List, Store, Task};
+use fern_core::store::{ChecklistUndoChange, TaskUndoChange};
 
 /// A project's parent and neighboring active siblings, used to restore exact sibling order on Undo/Redo.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -51,7 +52,12 @@ impl ProjectSlot {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UndoAction {
     /// The task was completed, along with any open subtasks completed in the same cascade.
-    Reopen { id: Id, cascaded: Vec<Id> },
+    Reopen { id: Id, states: Vec<TaskUndoChange> },
+    /// A task family status changed (trash, restore, reopen or Won't Do).
+    TaskStates(Vec<TaskUndoChange>),
+    ChecklistStates(Vec<ChecklistUndoChange>),
+    /// Multiple operations are one transaction and one Undo.
+    Batch(Vec<UndoAction>),
     /// The task went to the trash.
     Restore(Id),
     /// A repeating task was completed: its completed copy goes and its dates/horizon/deadline/state come back.
@@ -64,8 +70,9 @@ pub enum UndoAction {
         horizon: Option<Horizon>,
         deadline: Option<NaiveDate>,
         repeat: Option<fern_core::Recurrence>,
-        in_progress: bool,
-        snoozed_until: Option<NaiveDateTime>,
+        states: Vec<TaskUndoChange>,
+        expected_before: String,
+        expected_after: String,
     },
     /// A task's horizon assignment changed (e.g., rollover or drag-and-drop).
     RestoreHorizon {
@@ -102,14 +109,19 @@ pub enum UndoAction {
 impl UndoAction {
     pub fn apply(&self, store: &Store) -> Result<()> {
         match self {
-            Self::Reopen { id, cascaded } => {
-                let mut ids = Vec::with_capacity(1 + cascaded.len());
-                ids.push(*id);
-                ids.extend_from_slice(cascaded);
-                store.reopen_tasks(&ids)
-            }
+            Self::Reopen { states, .. } | Self::TaskStates(states) => store.apply_task_undo(states, false),
+            Self::ChecklistStates(states) => store.apply_checklist_undo(states, false),
+            Self::Batch(actions) => store.task_undo_transaction(|| {
+                for action in actions.iter().rev() {
+                    action.apply(store)?;
+                }
+                Ok(())
+            }),
             Self::Restore(id) => store.restore_task(*id),
-            Self::ReopenRepeat { id, copy, due, end, start: _, horizon, deadline, repeat, in_progress, snoozed_until } => {
+            Self::ReopenRepeat { id, copy, due, end, start: _, horizon, deadline, repeat, states, expected_after, .. } => {
+                store.task_undo_transaction(|| {
+                anyhow::ensure!(&store.repeat_undo_guard(&[*id, *copy])? == expected_after,
+                    "The repeating task or completed occurrence changed. Undo was not applied.");
                 // Never delete the completed copy if the repeating parent was purged or deleted.
                 let Some(parent) = store.task(*id)? else {
                     return Ok(());
@@ -118,44 +130,42 @@ impl UndoAction {
                     return Ok(());
                 }
                 store.undo_repeat_full(*id, *copy, *due, *end, *horizon, *deadline, repeat.as_ref())?;
-                if *in_progress {
-                    store.set_in_progress(*id, true)?;
-                }
-                if let Some(at) = *snoozed_until {
-                    store.snooze_task(*id, at)?;
-                }
-                Ok(())
+                store.apply_task_undo(states, false)
+                })
             }
-            Self::RestoreHorizon { id, before, .. } => {
+            Self::RestoreHorizon { id, before, after } => {
                 let Some(task) = store.task(*id)? else {
                     return Ok(());
                 };
                 if task.is_deleted() {
                     return Ok(());
                 }
+                anyhow::ensure!(task.horizon == *after, "The task horizon changed. Undo was not applied.");
                 store.set_horizon(*id, *before)
             }
-            Self::RestoreDeadline { id, before, .. } => {
+            Self::RestoreDeadline { id, before, after } => {
                 let Some(task) = store.task(*id)? else {
                     return Ok(());
                 };
                 if task.is_deleted() {
                     return Ok(());
                 }
+                anyhow::ensure!(task.deadline == *after, "The task deadline changed. Undo was not applied.");
                 store.set_deadline(*id, *before)
             }
-            Self::RestoreCompletedAt { id, before, .. } => {
+            Self::RestoreCompletedAt { id, before, after } => {
                 let Some(task) = store.task(*id)? else {
                     return Ok(());
                 };
                 if task.is_deleted() || !task.is_completed() {
                     return Ok(());
                 }
+                anyhow::ensure!(task.completed_at == Some(*after), "The completion date changed. Undo was not applied.");
                 store.set_completed_at(*id, *before)
             }
-            Self::RestoreProjectParent { id, before, .. } => {
+            Self::RestoreProjectParent { id, before, after } => {
                 let lists = store.lists()?;
-                if !lists.iter().any(|l| l.id == *id) {
+                if !lists.iter().any(|l| l.id == *id && l.parent_id == after.parent) {
                     return Ok(());
                 }
                 if let Some(pid) = before.parent
@@ -169,8 +179,8 @@ impl UndoAction {
                 let anchor = before.resolve_anchor(&lists, *id);
                 store.move_list_in_tree(*id, before.parent, anchor)
             }
-            Self::RestoreProjectNotes { id, before, .. } => {
-                if !store.lists()?.iter().any(|l| l.id == *id) {
+            Self::RestoreProjectNotes { id, before, after } => {
+                if !store.lists()?.iter().any(|l| l.id == *id && &l.notes == after) {
                     return Ok(());
                 }
                 store.set_list_notes(*id, before)
@@ -181,14 +191,22 @@ impl UndoAction {
     /// Re-applies the original completion or deletion after an undo, returning a fresh `UndoAction`.
     pub fn redo(&self, store: &Store) -> Result<Option<Self>> {
         match self {
-            Self::Reopen { id, .. } => {
-                let Some(task) = store.task(*id)? else { return Ok(None) };
-                if task.is_deleted() || task.is_completed() {
-                    return Ok(None);
-                }
-                Ok(Some(complete(store, &task)?))
+            Self::Reopen { states, .. } | Self::TaskStates(states) => {
+                store.apply_task_undo(states, true)?;
+                Ok(Some(self.clone()))
             }
-            Self::ReopenRepeat { id, copy, due, end, start, horizon, deadline, .. } => {
+            Self::ChecklistStates(states) => {
+                store.apply_checklist_undo(states, true)?;
+                Ok(Some(self.clone()))
+            }
+            Self::Batch(actions) => store.task_undo_transaction(|| {
+                let mut redone = Vec::with_capacity(actions.len());
+                for action in actions {
+                    redone.push(action.redo(store)?.ok_or_else(|| anyhow::anyhow!("A task changed. Redo was not applied."))?);
+                }
+                Ok(Some(Self::Batch(redone)))
+            }),
+            Self::ReopenRepeat { id, copy, due, end, start, horizon, deadline, expected_before, .. } => {
                 let Some(task) = store.task(*id)? else { return Ok(None) };
                 if task.is_deleted() || task.is_completed() {
                     return Ok(None);
@@ -201,6 +219,7 @@ impl UndoAction {
                     || task.start_date != *start
                     || task.horizon != *horizon
                     || task.deadline != *deadline
+                    || &store.repeat_undo_guard(&[*id])? != expected_before
                 {
                     return Ok(None);
                 }
@@ -299,21 +318,60 @@ impl UndoAction {
 
 /// Completes a task and returns how to undo it; `task` is its state before.
 pub fn complete(store: &Store, task: &Task) -> Result<UndoAction> {
-    let (copy, cascaded) = store.complete_with_cascaded(task.id, true)?;
-    Ok(match copy {
-        Some(copy) => UndoAction::ReopenRepeat {
-            id: task.id,
-            copy,
-            due: task.due_date,
-            end: task.end_date,
-            start: task.start_date,
-            horizon: task.horizon,
-            deadline: task.deadline,
-            repeat: task.repeat.clone(),
-            in_progress: task.in_progress_at.is_some(),
-            snoozed_until: task.snoozed_until,
-        },
-        None => UndoAction::Reopen { id: task.id, cascaded },
+    store.task_undo_transaction(|| {
+        let task = store.task(task.id)?.ok_or_else(|| anyhow::anyhow!("Task no longer exists"))?;
+        let expected_before = if task.repeat.is_some() { store.repeat_undo_guard(&[task.id])? } else { String::new() };
+        let ((copy, _), states) = store.capture_task_undo(&[task.id], || store.complete_with_cascaded(task.id, true))?;
+        Ok(match copy {
+            Some(copy) => UndoAction::ReopenRepeat {
+                id: task.id,
+                copy,
+                due: task.due_date,
+                end: task.end_date,
+                start: task.start_date,
+                horizon: task.horizon,
+                deadline: task.deadline,
+                repeat: task.repeat.clone(),
+                states,
+                expected_before,
+                expected_after: store.repeat_undo_guard(&[task.id, copy])?,
+            },
+            None => UndoAction::Reopen { id: task.id, states },
+        })
+    })
+}
+
+/// Record only actual status changes. A no-op must not replace the previous Undo.
+pub fn task_states(
+    store: &Store,
+    ids: &[Id],
+    action: impl FnOnce() -> Result<()>,
+) -> Result<Option<UndoAction>> {
+    let (_, states) = store.capture_task_undo(ids, action)?;
+    Ok((!states.is_empty()).then_some(UndoAction::TaskStates(states)))
+}
+
+pub fn checklist_states(
+    store: &Store, ids: &[Id], action: impl FnOnce() -> Result<()>,
+) -> Result<Option<UndoAction>> {
+    let states = store.capture_checklist_undo(ids, action)?;
+    Ok((!states.is_empty()).then_some(UndoAction::ChecklistStates(states)))
+}
+
+/// Treat a multi-selection as one logical operation, using the existing recurrence handling.
+pub fn complete_many(store: &Store, ids: &[Id], completed: bool) -> Result<Option<UndoAction>> {
+    if !completed {
+        return task_states(store, ids, || store.batch_complete(ids, false));
+    }
+    store.task_undo_transaction(|| {
+        let mut actions = Vec::new();
+        for &id in ids {
+            let Some(task) = store.task(id)? else { continue };
+            if !task.is_completed() && !task.is_deleted() {
+                actions.push(complete(store, &task)?);
+            }
+        }
+        Ok((!actions.is_empty()).then_some(UndoAction::Batch(actions)))
     })
 }
 
@@ -325,8 +383,7 @@ mod tests {
     fn undo_reverts() {
         let store = Store::open_in_memory().unwrap();
         let task = store.add_task("water the plants").unwrap();
-        store.set_completed(task.id, true).unwrap();
-        UndoAction::Reopen { id: task.id, cascaded: Vec::new() }.apply(&store).unwrap();
+        complete(&store, &task).unwrap().apply(&store).unwrap();
         assert!(!store.task(task.id).unwrap().unwrap().is_completed());
         store.delete_task(task.id).unwrap();
         UndoAction::Restore(task.id).apply(&store).unwrap();
@@ -407,7 +464,7 @@ mod tests {
         store.delete_task(task.id).unwrap();
         store.purge_task(task.id).unwrap();
         assert!(store.task(task.id).unwrap().is_none());
-        undo2.apply(&store).unwrap();
+        assert!(undo2.apply(&store).is_err());
         assert!(
             store.task(copy_id).unwrap().is_some(),
             "completed copy must not be deleted when parent was purged"
@@ -740,4 +797,92 @@ mod tests {
         assert_eq!(store.task(task.id).unwrap().unwrap().completed_at, None);
         assert!(action.redo(&store).unwrap().is_none());
     }
+    #[test]
+    fn custom_undo_trash_preserves_previously_deleted_children() {
+        let store = Store::open_in_memory().unwrap();
+        let parent = store.add_task("Parent").unwrap();
+        let child = store.add_subtask(parent.id, "Keep").unwrap();
+        let old = store.add_subtask(parent.id, "Already in trash").unwrap();
+        store.delete_task(old.id).unwrap();
+        let prior = store.task(old.id).unwrap().unwrap().deleted_at;
+        let action = task_states(&store, &[parent.id], || store.delete_task(parent.id)).unwrap().unwrap();
+        action.apply(&store).unwrap();
+        assert!(!store.task(parent.id).unwrap().unwrap().is_deleted());
+        assert!(!store.task(child.id).unwrap().unwrap().is_deleted());
+        assert_eq!(store.task(old.id).unwrap().unwrap().deleted_at, prior);
+        let redone = action.redo(&store).unwrap().unwrap();
+        assert!(store.task(parent.id).unwrap().unwrap().is_deleted());
+        redone.apply(&store).unwrap();
+        assert_eq!(store.task(old.id).unwrap().unwrap().deleted_at, prior);
+    }
+
+    #[test]
+    fn custom_undo_completion_restores_exact_status_and_reopens_batch_atomically() {
+        let store = Store::open_in_memory().unwrap();
+        let parent = store.add_task("Parent").unwrap();
+        let child = store.add_subtask(parent.id, "Child").unwrap();
+        let other = store.add_task("Other").unwrap();
+        let done = store.add_subtask(parent.id, "Already completed").unwrap();
+        store.set_completed(done.id, true).unwrap();
+        store.set_in_progress(child.id, true).unwrap();
+        let prior = store.task(child.id).unwrap().unwrap().in_progress_at;
+        let already_done = store.task(done.id).unwrap().unwrap().completed_at;
+        let action = complete_many(&store, &[parent.id, child.id, other.id], true).unwrap().unwrap();
+        assert!(store.task(child.id).unwrap().unwrap().is_completed());
+        assert!(store.task(other.id).unwrap().unwrap().is_completed());
+        action.apply(&store).unwrap();
+        assert_eq!(store.task(child.id).unwrap().unwrap().in_progress_at, prior);
+        assert_eq!(store.task(done.id).unwrap().unwrap().completed_at, already_done);
+        assert!(!store.task(parent.id).unwrap().unwrap().is_completed());
+        assert!(!store.task(other.id).unwrap().unwrap().is_completed());
+        let redone = action.redo(&store).unwrap().unwrap();
+        // An external status change to the parent prevents the entire undo, including Other.
+        store.set_completed(parent.id, false).unwrap();
+        assert!(redone.apply(&store).is_err());
+        assert!(store.task(other.id).unwrap().unwrap().is_completed());
+    }
+
+    #[test]
+    fn custom_undo_repeating_batch_and_modified_occurrence() {
+        let store = Store::open_in_memory().unwrap();
+        let repeat = store.add_task("Repeat").unwrap();
+        let normal = store.add_task("Normal").unwrap();
+        let day = NaiveDate::from_ymd_opt(2026, 12, 23).unwrap();
+        store.set_due(repeat.id, Some(day), None).unwrap();
+        store.set_repeat(repeat.id, Some(fern_core::Recurrence::new(fern_core::Frequency::Weekly, 1)), day).unwrap();
+        let action = complete_many(&store, &[repeat.id, normal.id], true).unwrap().unwrap();
+        action.apply(&store).unwrap();
+        assert_eq!(store.task(repeat.id).unwrap().unwrap().due_date, Some(day));
+        let redone = action.redo(&store).unwrap().unwrap();
+        let copy = store.tasks().unwrap().into_iter()
+            .find(|t| t.id != normal.id && t.id != repeat.id && t.is_completed()).unwrap();
+        store.set_notes(copy.id, "Do not lose this edit").unwrap();
+        assert!(redone.apply(&store).is_err());
+        assert!(store.task(normal.id).unwrap().unwrap().is_completed());
+        assert_eq!(store.task(copy.id).unwrap().unwrap().notes, "Do not lose this edit");
+    }
+
+    #[test]
+    fn custom_undo_checklist_exact_delete_and_toggle() {
+        let store = Store::open_in_memory().unwrap();
+        let task = store.add_task("Task").unwrap();
+        let a = store.add_checklist_item(task.id, "First", None).unwrap();
+        let b = store.add_checklist_item(task.id, "Second", None).unwrap();
+        store.set_checklist_item_completed(a.id, true).unwrap();
+        let before = store.checklist(task.id).unwrap();
+        let delete = checklist_states(&store, &[a.id, b.id], || {
+            store.delete_checklist_item(a.id)?;
+            store.delete_checklist_item(b.id)
+        }).unwrap().unwrap();
+        assert!(store.checklist(task.id).unwrap().is_empty());
+        delete.apply(&store).unwrap();
+        assert_eq!(store.checklist(task.id).unwrap(), before);
+        let toggle = checklist_states(&store, &[b.id], || store.set_checklist_item_completed(b.id, true)).unwrap().unwrap();
+        toggle.apply(&store).unwrap();
+        assert_eq!(store.checklist(task.id).unwrap(), before);
+        let redone = toggle.redo(&store).unwrap().unwrap();
+        store.set_checklist_item_title(b.id, "Changed elsewhere").unwrap();
+        assert!(redone.apply(&store).is_err());
+    }
+
 }

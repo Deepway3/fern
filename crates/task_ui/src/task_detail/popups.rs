@@ -10,7 +10,7 @@ use crate::i18n::{self, Strings};
 use crate::task_rows;
 
 use super::{
-    EstimateDraft, Popup, StartFocus, TaskDetail, Undoable, check_mark, list_matches, same_tag,
+    EstimateDraft, Popup, StartFocus, TaskDetail, check_mark, list_matches, same_tag,
 };
 
 impl TaskDetail {
@@ -240,12 +240,11 @@ impl TaskDetail {
                     .start_slot(Icon::new(IconName::Trash).color(Color::Error))
                     .child(Label::new(strings.delete).color(Color::Error))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        let task = this.session.task.as_ref().map(|t| (t.id, t.title.clone()));
-                        this.menu_action(cx, |store, id| store.delete_task(id));
-                        if let Some((id, title)) = task {
-                            let label = i18n::t(cx).undo_deleted.replace("{title}", &title);
-                            cx.emit(Undoable(crate::undo::UndoAction::Restore(id), label));
-                        }
+                        let title = this.session.task.as_ref().map(|t| t.title.clone()).unwrap_or_default();
+                        let label = i18n::t(cx).undo_deleted.replace("{title}", &title);
+                        this.close_popup(cx);
+                        this.save_undoable(label, cx, |store, id|
+                            crate::undo::task_states(store, &[id], || store.delete_task(id)));
                     })),
                 cx,
             ));

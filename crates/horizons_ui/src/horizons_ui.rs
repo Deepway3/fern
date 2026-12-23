@@ -196,8 +196,8 @@ impl HorizonsView {
             }),
             cx.subscribe_in(&detail, window, |this, _, ev: &Undoable, window, cx| {
                 this.push_undo(UndoEntry::Single(ev.0.clone()));
-                if let UndoAction::Restore(deleted_id) = ev.0
-                    && this.detail_task == Some(deleted_id)
+                if let Some(id) = this.detail_task
+                    && this.store.task(id).ok().flatten().is_some_and(|task| task.is_deleted())
                 {
                     this.detail_task = None;
                     this.detail.update(cx, |d, cx| d.show(None, cx));

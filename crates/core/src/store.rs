@@ -41,6 +41,8 @@ mod tree_sections;
 
 pub use backups::{BackupEntry, TableCounts, is_safe_attachment_name, list_backups};
 pub use migrations::{SCHEMA_VERSION, apply_migrations_up_to};
+pub use task_mutations::TaskUndoChange;
+pub use checklists::ChecklistUndoChange;
 #[cfg(test)]
 pub(crate) use migrations::{init_legacy_db_before_filter_rules, version_before_migration};
 

@@ -31,6 +31,7 @@ Current custom base: upstream v0.4.2 (`81f71bf8b23d2d27d3ba40ffa9db3600117af820`
 | F16 | Task-list drag is active across the entire row width, including left and right margins; the existing three-line grip appears on hover at the left edge, with the same pointer and task highlight throughout the drag area. Existing nesting and row layout are preserved. |
 | F17 | Distinct Windows executable icon for Fern Custom (blue F/check mark), retaining the original icon assets and upstream main. |
 | F18 | Right detail subtasks have the shared task context menu (right-click or ellipsis before Unlink Parent). Duplicate New uses regular duplication, moving an overdue original scheduled end or standalone deadline to seven days from now, preserving duration and other properties. |
+| F19 | Task-list Undo keeps one operation while Fern remains open, even after its toast hides. Shared task completion (including repeating occurrences), reopening, Trash/restore, bulk actions and the right detail checklist record exact affected state; conflicts prevent partial reversal. Permanent deletion, text editor history, and unrelated calendar/project/tag edits remain outside the extended Undo. Duplicate New appears between Duplicate and Copy Link in both context menus. |
 
 F08 (calendar performance) and F09 (general list drag-and-drop) are deferred by the owner.
 

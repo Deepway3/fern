@@ -1,0 +1,40 @@
+name: Custom Undo focused QA
+on:
+  push:
+    branches: [custom]
+    paths:
+      - 'crates/core/src/store/task_mutations.rs'
+      - 'crates/core/src/store/checklists.rs'
+      - 'crates/core/src/store.rs'
+      - 'crates/desktop_common/src/undo.rs'
+      - 'crates/task_ui/src/task_detail.rs'
+      - 'crates/task_ui/src/task_detail/**'
+      - 'crates/todo_ui/src/todo_view.rs'
+      - 'crates/todo_ui/src/todo_view/**'
+      - 'crates/horizons_ui/src/horizons_ui.rs'
+      - '.github/workflows/custom-undo-qa.yml'
+permissions:
+  contents: read
+concurrency:
+  group: fern-custom-undo-qa
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+jobs:
+  focused:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: fern-custom-undo-qa
+      - name: Undo core and recurrence tests
+        run: cargo test --locked -p desktop_common --lib undo::tests
+      - name: Focused UI regression tests
+        run: cargo test --locked -p todo_ui --lib custom_undo
+      - name: Check existing shared detail consumer
+        run: cargo check --locked -p horizons_ui

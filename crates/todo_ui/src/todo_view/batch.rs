@@ -201,6 +201,19 @@ impl TodoView {
         if self.blocks_task_list_shortcuts(window, cx) || self.view == View::Trash {
             return;
         }
+        self.run_batch_undoable(clear_after, String::new(), cx, |store, ids| {
+            op(store, ids)?;
+            Ok(None)
+        });
+    }
+
+    pub(super) fn run_batch_undoable(
+        &mut self,
+        clear_after: bool,
+        label: String,
+        cx: &mut Context<Self>,
+        op: impl FnOnce(&Store, &[Id]) -> anyhow::Result<Option<crate::undo::UndoAction>>,
+    ) {
         let ids: Vec<Id> = self
             .selected_task_ids()
             .into_iter()
@@ -231,7 +244,9 @@ impl TodoView {
             return;
         }
         let result = op(&self.store, &ids);
-        self.check(result);
+        if let Some(Some(action)) = self.check(result) {
+            self.offer_undo(action, label, cx);
+        }
         self.batch_menu = None;
         if clear_after {
             self.multi_selected.clear();
@@ -296,7 +311,7 @@ impl TodoView {
                     .child(
                         action_chip("batch-restore", IconName::RotateCcw, strings.restore, false, Some(Color::Accent))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.run_batch(true, cx, |store, ids| store.batch_restore(ids));
+                                this.run_batch_undoable(true, i18n::t(cx).restore.to_owned(), cx, |store, ids| crate::undo::task_states(store, ids, || store.batch_restore(ids)));
                             })),
                     )
                     .child(
@@ -329,7 +344,7 @@ impl TodoView {
                                 if !all_completed {
                                     desktop_common::sound::play_complete(cx);
                                 }
-                                this.run_batch(false, cx, move |store, ids| store.batch_complete(ids, !all_completed));
+                                this.run_batch_undoable(false, if all_completed { i18n::t(cx).batch_reopen } else { i18n::t(cx).batch_complete }.to_owned(), cx, move |store, ids| crate::undo::complete_many(store, ids, !all_completed));
                             })),
                         )
                         .child(
@@ -353,7 +368,7 @@ impl TodoView {
                                 None,
                             )
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.run_batch(false, cx, move |store, ids| store.batch_set_wont_do(ids, !all_wont_do));
+                                this.run_batch_undoable(false, i18n::t(cx).mark_wont_do.to_owned(), cx, move |store, ids| crate::undo::task_states(store, ids, || store.batch_set_wont_do(ids, !all_wont_do)));
                             })),
                         )
                         .child(
@@ -716,7 +731,7 @@ impl TodoView {
                                         .child(Label::new(strings.delete).size(LabelSize::Small).color(Color::Error)),
                                 )
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.run_batch(true, cx, |store, ids| store.batch_delete(ids));
+                                    this.run_batch_undoable(true, i18n::t(cx).delete.to_owned(), cx, |store, ids| crate::undo::task_states(store, ids, || store.batch_delete(ids)));
                                 })),
                         ),
                 )
@@ -760,7 +775,7 @@ impl TodoView {
             .when(self.view == View::Trash, |el| {
                 el.child(
                     bar_btn("batch-bar-restore", IconName::RotateCcw, strings.restore, Color::Accent)
-                        .on_click(cx.listener(|this, _, _, cx| this.run_batch(true, cx, |store, ids| store.batch_restore(ids)))),
+                        .on_click(cx.listener(|this, _, _, cx| this.run_batch_undoable(true, i18n::t(cx).restore.to_owned(), cx, |store, ids| crate::undo::task_states(store, ids, || store.batch_restore(ids))))),
                 )
                 .child(
                     bar_btn("batch-bar-purge", IconName::Trash, strings.delete_forever, Color::Error)
@@ -785,7 +800,7 @@ impl TodoView {
                         if !all_completed {
                             desktop_common::sound::play_complete(cx);
                         }
-                        this.run_batch(false, cx, move |store, ids| store.batch_complete(ids, !all_completed));
+                        this.run_batch_undoable(false, if all_completed { i18n::t(cx).batch_reopen } else { i18n::t(cx).batch_complete }.to_owned(), cx, move |store, ids| crate::undo::complete_many(store, ids, !all_completed));
                     })),
                 )
                 .child(
@@ -818,7 +833,7 @@ impl TodoView {
                 )
                 .child(
                     bar_btn("batch-bar-delete", IconName::Trash, strings.delete, Color::Error)
-                        .on_click(cx.listener(|this, _, _, cx| this.run_batch(true, cx, |store, ids| store.batch_delete(ids)))),
+                        .on_click(cx.listener(|this, _, _, cx| this.run_batch_undoable(true, i18n::t(cx).delete.to_owned(), cx, |store, ids| crate::undo::task_states(store, ids, || store.batch_delete(ids))))),
                 )
             })
             .child(
