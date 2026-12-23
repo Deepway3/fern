@@ -158,6 +158,7 @@ pub struct TaskDetail {
     calendar_card: bool,
     /// The Add Subtask field shown while the task has no subtasks, from the "…" menu.
     subtask_open: bool,
+    subtask_context_menu: bool,
     body_scroll: gpui::ScrollHandle,
     focus: FocusHandle,
     pending_delete: Option<PendingDelete>,
@@ -229,6 +230,9 @@ pub struct TaskTextFlushed(pub Id);
 /// The user asked to open another task (a subtask) in the panel.
 pub struct OpenTask(pub Id);
 
+/// Open the host's existing task context menu without selecting the child.
+pub struct OpenSubtaskContextMenu(pub Id, pub gpui::Point<Pixels>);
+
 /// The panel completed or deleted a task; the list offers to undo it.
 pub struct Undoable(pub crate::undo::UndoAction, pub String);
 
@@ -244,6 +248,7 @@ impl EventEmitter<TaskTextFlushed> for TaskDetail {}
 impl EventEmitter<StartFocus> for TaskDetail {}
 impl EventEmitter<Undoable> for TaskDetail {}
 impl EventEmitter<OpenTask> for TaskDetail {}
+impl EventEmitter<OpenSubtaskContextMenu> for TaskDetail {}
 impl EventEmitter<RequestDeleteForever> for TaskDetail {}
 
 impl TaskDetail {
@@ -376,6 +381,7 @@ impl TaskDetail {
             sticky_surface: None,
             calendar_card: false,
             subtask_open: false,
+            subtask_context_menu: false,
             body_scroll: gpui::ScrollHandle::new(),
             focus: cx.focus_handle(),
             pending_delete: None,
@@ -421,6 +427,10 @@ impl TaskDetail {
         }));
         self.list_search = Some(input.clone());
         input
+    }
+
+    pub fn enable_subtask_context_menu(&mut self) {
+        self.subtask_context_menu = true;
     }
 
     /// Makes this a task card, which draws its own frame; `calendar` for the calendar's.

@@ -643,8 +643,38 @@ impl Store {
 
     /// Copies a task with its tags and checklist (not its subtasks) right below the original.
     pub fn duplicate_task(&self, id: Id) -> Result<Task> {
+        self.duplicate_task_inner(id, None)
+    }
+
+    /// The same duplicate, but an expired planned end moves to one week from now.
+    /// Keep a duration, time of day and related dates relative to the original.
+    pub fn duplicate_task_new(&self, id: Id, now: chrono::DateTime<chrono::Local>) -> Result<Task> {
+        self.duplicate_task_inner(id, Some(now))
+    }
+
+    fn duplicate_task_inner(&self, id: Id, now: Option<chrono::DateTime<chrono::Local>>) -> Result<Task> {
         self.in_tx(|| {
             let original = self.task(id)?.context("task not found")?;
+            let shift = if let (Some(now), Some(end)) = (now, original.effective_end_date().or(original.deadline)) {
+                let time = if original.due_date.is_some() {
+                    original.end_time.or(if original.due_date == Some(end) { original.due_time } else { None })
+                } else {
+                    None
+                };
+                let wall_now = if time.is_some() && !original.is_floating {
+                    original.timezone.as_deref().and_then(|zone| zone.parse::<chrono_tz::Tz>().ok())
+                        .map_or_else(|| now.naive_local(), |zone| now.with_timezone(&zone).naive_local())
+                } else {
+                    now.naive_local()
+                };
+                if end < wall_now.date() || (end == wall_now.date() && time.is_some_and(|t| t < wall_now.time())) {
+                    Some(wall_now.date().checked_add_signed(Duration::days(7)).context("new date is outside the calendar")? - end)
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
             let copy = self.insert_task(TaskDraft { title: original.title.clone(), ..Default::default() }, true)?;
             self.conn.execute(
                 "UPDATE tasks SET parent_id = o.parent_id, kind = o.kind, notes = o.notes,
@@ -658,6 +688,20 @@ impl Store {
                  FROM (SELECT * FROM tasks WHERE id = ?2) AS o WHERE tasks.id = ?1",
                 params![copy.id.to_string(), id.to_string()],
             )?;
+            if let Some(delta) = shift {
+                let shifted = |date: Option<NaiveDate>| -> Result<Option<String>> {
+                    date.map(|date| {
+                        date.checked_add_signed(delta)
+                            .map(|date| date.format(DATE_FORMAT).to_string())
+                            .context("shifted date is outside the calendar")
+                    }).transpose()
+                };
+                self.conn.execute(
+                    "UPDATE tasks SET due_date = ?2, end_date = ?3, start_date = ?4, deadline = ?5 WHERE id = ?1",
+                    params![copy.id.to_string(), shifted(original.due_date)?, shifted(original.end_date)?,
+                        shifted(original.start_date)?, shifted(original.deadline)?],
+                )?;
+            }
             self.replace_task_tags(copy.id, &original.tags)?;
             for item in self.checklist(id)? {
                 let new = self.add_checklist_item(copy.id, &item.title, None)?;

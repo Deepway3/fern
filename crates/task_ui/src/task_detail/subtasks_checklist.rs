@@ -7,7 +7,7 @@ use crate::i18n::{self, Strings};
 use crate::task_rows;
 use crate::text_input::{Changed, Mode, TextInput};
 
-use super::{ChecklistRow, FocusTarget, OpenTask, StickyPaletteTokens, TaskDetail, sticky_checkbox};
+use super::{ChecklistRow, FocusTarget, OpenSubtaskContextMenu, OpenTask, StickyPaletteTokens, TaskDetail, sticky_checkbox};
 
 // The detail pane has its own chronological presentation; never reorder the
 // stored children or the main task tree.
@@ -426,6 +426,7 @@ impl TaskDetail {
         let sticky = self.sticky_tokens();
         let can_add = self.can_add_subtask();
         let can_edit = !self.is_read_only();
+        let can_menu = can_edit && self.subtask_context_menu;
         let total = self.session.subtasks.len();
         let done_count = self.session.subtasks.iter().filter(|s| s.is_completed()).count();
         let today = Local::now().date_naive();
@@ -493,6 +494,12 @@ impl TaskDetail {
                     .debug_selector(move || format!("subtask-row-{id}"))
                     .group(group_name.clone())
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .when(can_menu, |el| {
+                        el.on_mouse_down(MouseButton::Right, cx.listener(move |_, event: &gpui::MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            cx.emit(OpenSubtaskContextMenu(id, event.position));
+                        }))
+                    })
                     .child(
                         ListItem::new(SharedString::from(format!("subtask-{id}")))
                         .height(px(30.))
@@ -551,6 +558,24 @@ impl TaskDetail {
                                             .items_center()
                                             .child(Icon::new(IconName::Target).size(IconSize::XSmall).color(color))
                                             .child(Label::new(label).size(LabelSize::XSmall).color(color)),
+                                    )
+                                })
+                                .when(can_menu, |el| {
+                                    el.child(
+                                        div()
+                                            .debug_selector(move || format!("subtask-menu-{id}"))
+                                            .opacity(if crate::touch::active() { 1. } else { 0. })
+                                            .group_hover(group_name.clone(), |s| s.opacity(1.))
+                                            .child(
+                                                IconButton::new(SharedString::from(format!("subtask-menu-btn-{id}")), IconName::Ellipsis)
+                                                    .size(px(22.))
+                                                    .icon_size(IconSize::XSmall)
+                                                    .icon_color(Color::Muted)
+                                                    .on_click(cx.listener(move |_, event: &gpui::ClickEvent, _, cx| {
+                                                        cx.stop_propagation();
+                                                        cx.emit(OpenSubtaskContextMenu(id, event.position()));
+                                                    })),
+                                            ),
                                     )
                                 })
                                 .when(can_edit, |el| {

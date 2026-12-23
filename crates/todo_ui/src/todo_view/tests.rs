@@ -4689,3 +4689,53 @@ fn custom_task_drag_grip_and_full_row_margins(cx: &mut TestAppContext) {
     drag(cx, grip.center(), point(grip.center().x + px(48.), grip.center().y));
     assert_eq!(store.task(child.id).unwrap().unwrap().parent_id, Some(parent.id));
 }
+
+#[gpui::test]
+fn custom_subtask_context_menu_both_clicks_and_duplicate_new(cx: &mut TestAppContext) {
+    use chrono::{Duration, Local};
+    use gpui::size;
+
+    let store = Rc::new(Store::open_in_memory().unwrap());
+    let parent = store.add_task("Parent").unwrap();
+    let child = store.add_subtask(parent.id, "Expired child").unwrap();
+    let today = Local::now().date_naive();
+    store.set_due(child.id, Some(today - Duration::days(1)), None).unwrap();
+    store.set_completed(child.id, true).unwrap();
+    cx.update(|cx| {
+        theme::init(cx);
+        cx.set_global(i18n::CurrentLocale(i18n::Locale::En));
+        assert!(crate::keymap::load_default(&assets::Assets, cx).unwrap().is_empty());
+    });
+    let (view, cx) = cx.add_window_view(|window, cx| TodoView::new(store.clone(), window, cx));
+    cx.simulate_resize(size(px(1100.), px(700.)));
+    cx.update(|_, cx| view.update(cx, |v, cx| v.select(parent.id, cx)));
+    cx.run_until_parked();
+
+    let menu_button = cx.debug_bounds(format!("subtask-menu-{}", child.id).leak()).unwrap().center();
+    cx.simulate_mouse_move(menu_button, None, Modifiers::default());
+    cx.run_until_parked();
+    cx.simulate_click(menu_button, Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|window, cx| view.update(cx, |v, cx| {
+        assert_eq!(v.overlays.context_menu.as_ref().map(|(task, _, _)| task.id), Some(child.id));
+        assert_eq!(v.selected, Some(parent.id));
+        v.context_action(crate::task_menu::MenuAction::DuplicateNew, window, cx);
+    }));
+    cx.run_until_parked();
+    let children = store.subtasks(parent.id).unwrap();
+    let copy = children.iter().find(|task| task.id != child.id).unwrap();
+    assert_eq!(copy.due_date, Some(today + Duration::days(7)));
+    assert!(!copy.is_completed());
+    assert!(store.task(child.id).unwrap().unwrap().is_completed());
+
+    let row = cx.debug_bounds(format!("subtask-row-{}", child.id).leak()).unwrap().center();
+    cx.simulate_mouse_move(row, None, Modifiers::default());
+    cx.simulate_mouse_down(row, MouseButton::Right, Modifiers::default());
+    cx.simulate_mouse_up(row, MouseButton::Right, Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let v = view.read(cx);
+        assert_eq!(v.overlays.context_menu.as_ref().map(|(task, _, _)| task.id), Some(child.id));
+        assert_eq!(v.selected, Some(parent.id));
+    });
+}

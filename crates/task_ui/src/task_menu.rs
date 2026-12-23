@@ -40,6 +40,7 @@ pub enum MenuAction {
     /// Start Focus, with the stopwatch or not.
     Focus(bool),
     Duplicate,
+    DuplicateNew,
     CopyLink,
     /// The original's "Open as Sticky Note".
     StickyNote,
@@ -99,6 +100,7 @@ pub fn apply(store: &Store, task: &Task, action: MenuAction, today: NaiveDate) -
         MenuAction::WontDo => store.set_wont_do(id, !task.is_wont_do()),
         MenuAction::Move(list) => store.set_list(id, list),
         MenuAction::Duplicate => store.duplicate_task(id).map(|_| ()),
+        MenuAction::DuplicateNew => store.duplicate_task_new(id, Local::now()).map(|_| ()),
         MenuAction::Convert => store.set_kind(id, if task.kind == Kind::Note { Kind::Task } else { Kind::Note }),
         MenuAction::ConvertToProject => store.convert_task_to_project(id).map(|_| ()),
         _ => return None,
@@ -398,6 +400,7 @@ pub fn render<V: 'static>(
         .child(div().py_1().child(Divider::horizontal()))
         .child(item("task-menu-duplicate", IconName::Copy, strings.duplicate, MenuAction::Duplicate, cx))
         .child(item("task-menu-link", IconName::Link, strings.copy_link, MenuAction::CopyLink, cx))
+        .child(item("task-menu-duplicate-new", IconName::Copy, "Duplicate New", MenuAction::DuplicateNew, cx))
         .child(div().py_1().child(Divider::horizontal()))
         .child(item("task-menu-sticky", IconName::StickyNote, strings.open_sticky_note, MenuAction::StickyNote, cx))
         .when(can_convert, |el| {
@@ -459,6 +462,65 @@ pub fn place(position: gpui::Point<Pixels>, menu: AnyElement) -> AnyElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn custom_duplicate_new_keeps_normal_copy_semantics_and_shifts_only_expired_dates() -> anyhow::Result<()> {
+        use chrono::{NaiveTime, TimeZone};
+        let store = Store::open_in_memory()?;
+        let now = Local.with_ymd_and_hms(2026, 12, 23, 12, 0, 0).single().unwrap();
+        let today = now.date_naive();
+        let week = today + Duration::days(7);
+        let earlier = NaiveTime::from_hms_opt(11, 59, 0).unwrap();
+        let later = NaiveTime::from_hms_opt(12, 1, 0).unwrap();
+        let parent = store.add_task("Parent")?;
+        let past = store.add_subtask(parent.id, "Past timed")?;
+        store.set_due(past.id, Some(today), Some(earlier))?;
+        store.set_notes(past.id, "Notes kept")?;
+        store.set_priority(past.id, Priority::High)?;
+        let item = store.add_checklist_item(past.id, "Keep checklist", None)?;
+        store.set_checklist_item_completed(item.id, true)?;
+        store.set_completed(past.id, true)?;
+        let regular = store.duplicate_task(past.id)?;
+        let renewed = store.duplicate_task_new(past.id, now.clone())?;
+        assert_eq!(regular.due_date, Some(today));
+        assert_eq!(renewed.due_date, Some(week));
+        assert_eq!(renewed.due_time, Some(earlier));
+        assert_eq!(renewed.parent_id, Some(parent.id));
+        assert_eq!(renewed.notes, "Notes kept");
+        assert_eq!(renewed.priority, Priority::High);
+        assert!(!renewed.is_completed());
+        assert!(store.checklist(renewed.id)?[0].completed);
+        assert!(store.task(past.id)?.unwrap().is_completed());
+        assert_eq!(store.task(past.id)?.unwrap().due_date, Some(today));
+
+        let future = store.add_task("Future timed")?;
+        store.set_due(future.id, Some(today), Some(later))?;
+        assert_eq!(store.duplicate_task_new(future.id, now.clone())?.due_date, Some(today));
+        let all_day = store.add_task("All day today")?;
+        store.set_due(all_day.id, Some(today), None)?;
+        assert_eq!(store.duplicate_task_new(all_day.id, now.clone())?.due_date, Some(today));
+        let next = store.add_task("Future date")?;
+        store.set_due(next.id, Some(today + Duration::days(4)), None)?;
+        assert_eq!(store.duplicate_task_new(next.id, now.clone())?.due_date, Some(today + Duration::days(4)));
+        let undated = store.add_task("No due date")?;
+        assert!(store.duplicate_task_new(undated.id, now.clone())?.due_date.is_none());
+
+        let range = store.add_task("Expired range")?;
+        store.set_due(range.id, Some(today - Duration::days(10)), None)?;
+        store.set_due_end_parts(range.id, Some(today - Duration::days(7)), None)?;
+        store.set_deadline(range.id, Some(today - Duration::days(6)))?;
+        let copy = store.duplicate_task_new(range.id, now.clone())?;
+        assert_eq!(copy.due_date, Some(week - Duration::days(3)));
+        assert_eq!(copy.end_date, Some(week));
+        assert_eq!(copy.deadline, Some(week + Duration::days(1)));
+
+        let deadline = store.add_task("Expired deadline only")?;
+        store.set_deadline(deadline.id, Some(today - Duration::days(1)))?;
+        let copy = store.duplicate_task_new(deadline.id, now)?;
+        assert!(copy.due_date.is_none());
+        assert_eq!(copy.deadline, Some(week));
+        Ok(())
+    }
 
     #[test]
     fn edits_apply_to_the_task() -> anyhow::Result<()> {

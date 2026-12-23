@@ -197,6 +197,9 @@ impl TaskDetail {
                     this.copy_to_clipboard(fern_core::link::task_link(task.id), cx);
                 }
             })), cx))
+            .child(self.close_side_menu_on_hover(item("more-duplicate-new", IconName::Copy, "Duplicate New").on_click(cx.listener(
+                |this, _, _, cx| this.menu_action(cx, |store, id| store.duplicate_task_new(id, chrono::Local::now()).map(|_| ())),
+            )), cx))
             .child(self.close_side_menu_on_hover(item("more-copy-markdown", IconName::Code, strings.copy_markdown).on_click(cx.listener(|this, _, _, cx| {
                 this.close_popup(cx);
                 if let Some(task) = this.session.task.as_ref() {
