@@ -29,6 +29,7 @@ Current custom base: upstream v0.4.2 (`81f71bf8b23d2d27d3ba40ffa9db3600117af820`
 | F14 | Add subtask appears immediately below the progress bar, above all child tasks in the right detail pane. |
 | F15 | Detail checklist: Add item first, then open items and completed items; each group preserves saved checklist order. |
 | F16 | Task-list drag is active across the entire row width, including left and right margins; the existing three-line grip appears on hover at the left edge. Existing nesting and row layout are preserved. |
+| F17 | Distinct Windows executable icon for Fern Custom (blue F/check mark), retaining the original icon assets and upstream main. |
 
 F08 (calendar performance) and F09 (general list drag-and-drop) are deferred by the owner.
 
