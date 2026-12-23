@@ -25,7 +25,7 @@ Current custom base: upstream v0.4.2 (`81f71bf8b23d2d27d3ba40ffa9db3600117af820`
 | F10 | Shared custom color wheel, brightness and HEX/RGB preview for projects and tags; retains existing palette and stored colors. |
 | F11 | Tag views grouped by project preserve hierarchy and manual order among matching tasks. |
 | F12 | Full-strength primary text in dark themes and medium-weight active task/calendar titles; preserves existing 13 px calendar text and 18 px bars. |
-| F13 | Right detail pane only: open subtasks by planned end date/time (undated last), then closed subtasks by actual completion/closure time newest first; the central task tree, manual order and checklist stay unchanged. |
+| F13 | Right detail pane only: open subtasks by planned end date/time (undated last), then closed subtasks by original scheduled end/deadline newest first, falling back to actual completion/closure if undated; the central task tree, manual order and checklist stay unchanged. |
 | F14 | Add subtask appears immediately below the progress bar, above all child tasks in the right detail pane. |
 | F15 | Detail checklist: Add item first, then open items and completed items; each group preserves saved checklist order. |
 | F16 | Task-list drag is active across the entire row width, including left and right margins; the existing three-line grip appears on hover at the left edge. Existing nesting and row layout are preserved. |
