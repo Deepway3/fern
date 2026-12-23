@@ -336,7 +336,20 @@ impl TaskDetail {
                         }),
                 )
             })
-            .children(self.checklist.iter().map(|row| {
+            .when(!read_only, |el| {
+                el.child(
+                    h_flex()
+                        .debug_selector(|| "task-detail-add-checklist-item".to_string())
+                        .min_h(px(30.))
+                        .gap_2()
+                        .child(Icon::new(IconName::Plus).size(IconSize::Small).when_some(sticky, |i, t| i.color(t.muted)))
+                        .child(div().flex_1().child(self.new_item.clone())),
+                )
+            })
+            // Preserve the saved checklist order inside each group. This is
+            // presentation only, not a change to the user's persisted ordering.
+            .children(self.checklist.iter().filter(|row| !row.item.completed)
+                .chain(self.checklist.iter().filter(|row| row.item.completed)).map(|row| {
                 let id = row.item.id;
                 let done = row.item.completed;
                 let row_group = SharedString::from(format!("checklist-item-{id}"));
@@ -393,15 +406,6 @@ impl TaskDetail {
                         )
                     })
             }))
-            .when(!read_only, |el| {
-                el.child(
-                    h_flex()
-                        .min_h(px(30.))
-                        .gap_2()
-                        .child(Icon::new(IconName::Plus).size(IconSize::Small).when_some(sticky, |i, t| i.color(t.muted)))
-                        .child(div().flex_1().child(self.new_item.clone())),
-                )
-            })
     }
 
     pub(super) fn render_subtasks(&self, strings: &'static Strings, cx: &mut Context<Self>) -> impl IntoElement {
