@@ -1430,6 +1430,7 @@ impl TodoView {
         // width one drag hitbox (including both margins and subproject indent).
         let row_drag_group = SharedString::from(format!("task-drag-row-{id}"));
         div()
+            .id(row_drag_group.clone())
             .w_full()
             .relative()
             .group(row_drag_group.clone())
