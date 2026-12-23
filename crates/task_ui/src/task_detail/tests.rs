@@ -1393,3 +1393,24 @@ fn pasting_clipboard_image_into_notes_attaches_and_inserts_markdown(cx: &mut Tes
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn custom_add_subtask_is_above_child_rows(cx: &mut TestAppContext) {
+    let store = Rc::new(Store::open_in_memory().unwrap());
+    let parent = store.add_task("Parent").unwrap();
+    let child = store.add_subtask(parent.id, "Existing subtask").unwrap();
+    cx.update(|cx| {
+        theme::init(cx);
+        cx.set_global(CurrentLocale(i18n::Locale::En));
+    });
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let mut detail = TaskDetail::new(store, window, cx);
+        detail.show(Some(parent), cx);
+        detail
+    });
+
+    let add = cx.debug_bounds("task-detail-add-subtask").expect("add subtask input is visible");
+    let row = cx.debug_bounds(&format!("subtask-row-{}", child.id)).expect("existing subtask is visible");
+    assert!(add.center().y < row.center().y);
+}
