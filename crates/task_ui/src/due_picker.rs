@@ -456,6 +456,19 @@ pub fn relative_days_date(today: NaiveDate, text: &str) -> Option<NaiveDate> {
     (1..=9999).contains(&date.year()).then_some(date)
 }
 
+/// Real, editable value of an already selected date (including past dates).
+pub fn relative_days_text(today: NaiveDate, date: Option<NaiveDate>) -> String {
+    date.map(|date| (date - today).num_days().to_string()).unwrap_or_default()
+}
+
+/// A displayed past date is valid as-is, but a newly entered negative offset
+/// is not a relative shortcut. Rendering and OK use the same test.
+pub fn relative_days_valid(today: NaiveDate, date: Option<NaiveDate>, text: &str) -> bool {
+    text.trim().is_empty()
+        || relative_days_date(today, text).is_some()
+        || date.is_some_and(|date| text.trim() == relative_days_text(today, Some(date)))
+}
+
 /// The quick picks above the calendar: today, tomorrow, next week, next month.
 pub fn quick_dates(today: NaiveDate, cx: &gpui::App) -> [NaiveDate; 4] {
     quick_dates_with(today, calendar::week_start(cx))

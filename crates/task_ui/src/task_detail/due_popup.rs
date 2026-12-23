@@ -129,8 +129,8 @@ impl TaskDetail {
                 .tooltip(Tooltip::text(tip))
                 .child(Icon::new(icon).size(IconSize::XLarge))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.relative_days_input.update(cx, |input, cx| input.set_text("", cx));
                     this.update_draft(cx, |d| d.pick_date(date));
+                    this.reload_relative_days(cx);
                 }))
         };
 
@@ -164,16 +164,16 @@ impl TaskDetail {
         let entity_pick = cx.entity();
         let weeks = desktop_common::month_calendar::render_month_grid(&grid_cfg, cx, move |date, _, cx| {
             entity_pick.update(cx, |this, cx| {
-                if !duration {
-                    this.relative_days_input.update(cx, |input, cx| input.set_text("", cx));
-                }
                 this.update_draft(cx, |d| {
                     if duration {
                         d.pick_range_date(date)
                     } else {
                         d.pick_date(date)
                     }
-                })
+                });
+                if !duration {
+                    this.reload_relative_days(cx);
+                }
             });
         });
 
@@ -683,8 +683,8 @@ impl TaskDetail {
             .into_any_element();
         // Keep the relative shortcut next to the calendar, not in the Deadline/Repeat menus.
         let relative_text = self.relative_days_input.read(cx).text();
-        let relative_valid = draft.tab != DueTab::Date || relative_text.trim().is_empty()
-            || due_picker::relative_days_date(today, relative_text).is_some();
+        let relative_valid = draft.tab != DueTab::Date
+            || due_picker::relative_days_valid(today, draft.date, relative_text);
         let (prefix, suffix) = strings.in_days.split_once("{n}").unwrap_or(("In ", " days"));
         let mut prefix_chars = prefix.trim().chars();
         let prefix = prefix_chars.next().map(|first| format!("{}{}", first.to_uppercase(), prefix_chars.as_str())).unwrap_or_default();

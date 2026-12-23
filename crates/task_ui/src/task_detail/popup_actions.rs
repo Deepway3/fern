@@ -117,14 +117,9 @@ impl TaskDetail {
                     input.update(cx, |input, cx| input.set_text("", cx));
                 }
                 self.session.due_draft = self.session.task.as_ref().map(|task| self.due_preview(task, today));
-                let days = self.session.due_draft.as_ref().and_then(|draft| draft.date)
-                    .map(|date| (date - today).num_days().to_string()).unwrap_or_default();
-                // Display the actual date offset as a hint, leaving the entry empty
-                // so typing replaces it without selecting or deleting the hint.
-                self.relative_days_input.update(cx, |input, cx| {
-                    input.set_text("", cx);
-                    input.set_placeholder(days, cx);
-                });
+                let days = due_picker::relative_days_text(today, self.session.due_draft.as_ref().and_then(|draft| draft.date));
+                // Load the actual editable value, without moving focus or emitting Changed.
+                self.relative_days_input.update(cx, |input, cx| input.set_text(days, cx));
             }
             Popup::Deadline => {
                 let today = Local::now().date_naive();
@@ -536,12 +531,15 @@ impl TaskDetail {
                 let typed = self.relative_days_input.read(cx).text();
                 let matches = due_picker::relative_days_date(today, typed)
                     .is_some_and(|date| Some(date) == draft.date);
-                let clear = !typed.is_empty() && (!matches || draft.tab != due_picker::DueTab::Date);
-                let days = draft.date.map(|date| (date - today).num_days().to_string()).unwrap_or_default();
-                self.relative_days_input.update(cx, |input, cx| {
-                    if clear { input.set_text("", cx); }
-                    input.set_placeholder(days, cx);
-                });
+                // Preserve digits/caret during a relative edit, including the entry
+                // that was adjusted from Sunday to Saturday. External date changes
+                // instead load the actual date offset as editable text.
+                if !matches || old_tab != draft.tab {
+                    let days = due_picker::relative_days_text(today, draft.date);
+                    self.relative_days_input.update(cx, |input, cx| {
+                        if input.text() != days { input.set_text(days, cx); }
+                    });
+                }
             }
             let timed = draft.time.is_some();
             if !draft.reminders_changed
@@ -558,13 +556,21 @@ impl TaskDetail {
         }
     }
 
+    pub(super) fn reload_relative_days(&mut self, cx: &mut Context<Self>) {
+        let days = due_picker::relative_days_text(Local::now().date_naive(),
+            self.session.due_draft.as_ref().and_then(|draft| draft.date));
+        self.relative_days_input.update(cx, |input, cx| {
+            if input.text() != days { input.set_text(days, cx); }
+        });
+    }
+
     /// "OK": saves the draft's date, time, timezone, reminders, and repeat.
     pub(super) fn apply_due(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.session.due_draft.as_ref().is_some_and(|draft| draft.tab == due_picker::DueTab::Date) {
-            let typed = self.relative_days_input.read(cx).text();
-            if !typed.trim().is_empty() && due_picker::relative_days_date(Local::now().date_naive(), typed).is_none() {
-                return;
-            }
+        if let Some(draft) = self.session.due_draft.as_ref()
+            && draft.tab == due_picker::DueTab::Date
+            && !due_picker::relative_days_valid(Local::now().date_naive(), draft.date, self.relative_days_input.read(cx).text())
+        {
+            return;
         }
         if let Some(draft) = self.session.due_draft.take() {
             let today = Local::now().date_naive();

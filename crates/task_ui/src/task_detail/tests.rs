@@ -1494,7 +1494,7 @@ fn custom_relative_do_date_updates_calendar_and_waits_for_ok(cx: &mut TestAppCon
         assert_eq!(draft.month, calendar::month_start(expected));
         assert_eq!(draft.deadline, Some(deadline));
         assert_eq!(view.relative_days_input.read(cx).text(), "37");
-        assert_eq!(view.relative_days_input.read(cx).placeholder(), (expected - today).num_days().to_string());
+        assert_eq!(view.relative_days_input.read(cx).placeholder(), "");
     });
     assert_eq!(store.task(id).unwrap().unwrap().due_date, None);
 
@@ -1520,17 +1520,42 @@ fn custom_relative_do_date_updates_calendar_and_waits_for_ok(cx: &mut TestAppCon
     cx.update(|window, cx| detail.update(cx, |detail, cx| {
         detail.show(Some(saved), cx);
         detail.open_popup_from_ui(Popup::Due, window, cx);
-        assert!(detail.relative_days_input.read(cx).text().is_empty());
-        assert_eq!(detail.relative_days_input.read(cx).placeholder(), (expected - today).num_days().to_string());
-        // Manual date picks are not interpreted as relative input. Past dates and
-        // Sundays can display their signed actual offset without changing selection.
+        assert_eq!(detail.relative_days_input.read(cx).text(), (expected - today).num_days().to_string());
+        assert_eq!(detail.relative_days_input.read(cx).placeholder(), "");
+        assert!(!detail.relative_days_input.focus_handle(cx).is_focused(window));
+        // Manual picks load real text and do not run the Sunday shortcut.
+        let manual = today + chrono::Duration::days(34);
+        detail.update_draft(cx, |draft| draft.pick_date(manual));
+        assert_eq!(detail.relative_days_input.read(cx).text(), "34");
         let past = today - chrono::Duration::days(4);
         detail.update_draft(cx, |draft| draft.pick_date(past));
         assert_eq!(detail.session.due_draft.as_ref().unwrap().date, Some(past));
-        assert_eq!(detail.relative_days_input.read(cx).placeholder(), "-4");
-        assert!(detail.relative_days_input.read(cx).text().is_empty());
-        // A task without a date should show an empty hint.
+        assert_eq!(detail.relative_days_input.read(cx).text(), "-4");
+        assert!(crate::due_picker::relative_days_valid(today, Some(past), "-4"));
+        assert!(!crate::due_picker::relative_days_valid(today, Some(past), "-5"));
+        // Clear all only when there is no selected date.
         detail.update_draft(cx, |draft| draft.set_horizon(None));
-        assert_eq!(detail.relative_days_input.read(cx).placeholder(), "");
+        assert_eq!(detail.relative_days_input.read(cx).text(), "");
+        detail.update_draft(cx, |draft| draft.pick_date(manual));
+        window.focus(&detail.relative_days_input.focus_handle(cx), cx);
+        // Select just the final digit and replace it through the real text input.
+        detail.relative_days_input.update(cx, |input, cx| input.edit("34".to_owned(), 1..2, window, cx));
+    }));
+    cx.run_until_parked();
+    cx.simulate_input("1");
+    cx.run_until_parked();
+    cx.update(|window, cx| detail.update(cx, |detail, cx| {
+        assert_eq!(detail.relative_days_input.read(cx).text(), "31");
+        assert_eq!(detail.session.due_draft.as_ref().unwrap().date,
+            crate::due_picker::relative_days_date(today, "31"));
+        // Even a manually selected Sunday remains a Sunday after OK.
+        let sunday = (0..7).map(|days| today + chrono::Duration::days(days))
+            .find(|date| chrono::Datelike::weekday(date) == chrono::Weekday::Sun).unwrap();
+        detail.update_draft(cx, |draft| draft.pick_date(sunday));
+        detail.reload_relative_days(cx);
+        assert_eq!(detail.relative_days_input.read(cx).text(), (sunday - today).num_days().to_string());
+        detail.apply_due(window, cx);
+        assert!(!detail.has_popup());
+        assert_eq!(store.task(id).unwrap().unwrap().due_date, Some(sunday));
     }));
 }
