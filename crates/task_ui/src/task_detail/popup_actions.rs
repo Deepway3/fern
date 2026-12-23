@@ -30,7 +30,7 @@ impl TaskDetail {
         })
     }
 
-    pub fn sticky_popup_inputs(&self, cx: &App) -> (Option<FocusHandle>, [Entity<TextInput>; 2]) {
+    pub fn sticky_popup_inputs(&self, cx: &App) -> (Option<FocusHandle>, [Entity<TextInput>; 3]) {
         let input = match self.session.popup {
             Some(Popup::Tags | Popup::InlineTags) => Some(&self.tag_input),
             Some(Popup::List) => self.list_search.as_ref(),
@@ -39,7 +39,7 @@ impl TaskDetail {
         };
         (
             input.map(|input| input.focus_handle(cx)),
-            [self.tag_input.clone(), self.time_input.clone()],
+            [self.tag_input.clone(), self.time_input.clone(), self.relative_days_input.clone()],
         )
     }
 
@@ -116,6 +116,7 @@ impl TaskDetail {
                 if let Some(input) = &self.tz_input {
                     input.update(cx, |input, cx| input.set_text("", cx));
                 }
+                self.relative_days_input.update(cx, |input, cx| input.set_text("", cx));
                 self.session.due_draft = self.session.task.as_ref().map(|task| self.due_preview(task, today));
             }
             Popup::Deadline => {
@@ -389,6 +390,7 @@ impl TaskDetail {
                 .is_some_and(|input| input.focus_handle(cx).is_focused(window)),
             Some(Popup::Due) => {
                 self.time_input.focus_handle(cx).is_focused(window)
+                    || self.relative_days_input.focus_handle(cx).is_focused(window)
                     || self
                         .tz_input
                         .as_ref()
@@ -518,7 +520,18 @@ impl TaskDetail {
         if let Some(draft) = self.session.due_draft.as_mut() {
             let was_timed = draft.time.is_some();
             let had_date = draft.date.is_some();
+            let old_date = draft.date;
+            let old_tab = draft.tab;
+            let old_horizon = draft.horizon;
             change(draft);
+            if old_date != draft.date || old_tab != draft.tab || old_horizon != draft.horizon {
+                let typed = self.relative_days_input.read(cx).text();
+                let matches = due_picker::relative_days_date(Local::now().date_naive(), typed)
+                    .is_some_and(|date| Some(date) == draft.date);
+                if !typed.is_empty() && (!matches || draft.tab != due_picker::DueTab::Date) {
+                    self.relative_days_input.update(cx, |input, cx| input.set_text("", cx));
+                }
+            }
             let timed = draft.time.is_some();
             if !draft.reminders_changed
                 && let Some(task_draft) = &self.session.draft
@@ -536,6 +549,12 @@ impl TaskDetail {
 
     /// "OK": saves the draft's date, time, timezone, reminders, and repeat.
     pub(super) fn apply_due(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.session.due_draft.as_ref().is_some_and(|draft| draft.tab == due_picker::DueTab::Date) {
+            let typed = self.relative_days_input.read(cx).text();
+            if !typed.trim().is_empty() && due_picker::relative_days_date(Local::now().date_naive(), typed).is_none() {
+                return;
+            }
+        }
         if let Some(draft) = self.session.due_draft.take() {
             let today = Local::now().date_naive();
             let changed = self.session.task.as_ref().is_some_and(|task| {

@@ -130,6 +130,8 @@ pub struct TaskDetail {
     subtask_input: Entity<TextInput>,
     /// The due-date popover's field for typing a time.
     time_input: Entity<TextInput>,
+    /// Relative Do Date input, local to the current date picker draft.
+    relative_days_input: Entity<TextInput>,
     /// The due-date popover's time-zone search input (created on demand).
     tz_input: Option<Entity<TextInput>>,
     /// The task's location field and whether it is expanded when empty.
@@ -269,6 +271,7 @@ impl TaskDetail {
         let new_item = cx.new(|cx| TextInput::new(Mode::SingleLine, strings.add_item, cx).without_cancel());
         let subtask_input = cx.new(|cx| TextInput::new(Mode::SingleLine, strings.add_subtask, cx).without_cancel());
         let time_input = cx.new(|cx| TextInput::new(Mode::SingleLine, strings.time_placeholder, cx).without_cancel());
+        let relative_days_input = cx.new(|cx| TextInput::new(Mode::SingleLine, "0", cx).without_cancel());
         let location_input = cx.new(|cx| TextInput::new(Mode::SingleLine, strings.location_placeholder, cx).without_cancel());
         let comment_input = cx.new(|cx| TextInput::new(Mode::SingleLine, strings.write_comment, cx));
 
@@ -316,6 +319,20 @@ impl TaskDetail {
             }),
             cx.subscribe(&tag_input, |_, _, _: &Changed, cx| cx.notify()),
             cx.subscribe(&time_input, |_, _, _: &Changed, cx| cx.notify()),
+            cx.subscribe(&relative_days_input, |this, input, _: &Changed, cx| {
+                if this.session.popup != Some(Popup::Due)
+                    || !this.session.due_draft.as_ref().is_some_and(|draft| draft.tab == crate::due_picker::DueTab::Date)
+                    || this.is_read_only()
+                {
+                    return;
+                }
+                let date = crate::due_picker::relative_days_date(Local::now().date_naive(), input.read(cx).text());
+                if let Some(date) = date {
+                    this.update_draft(cx, |draft| draft.pick_date(date));
+                } else {
+                    cx.notify();
+                }
+            }),
             cx.observe_global::<CurrentLocale>(|this, cx| {
                 let strings = i18n::t(cx);
                 let placeholder = if this.session.draft.is_some() { strings.new_task_prompt } else { strings.untitled };
@@ -366,6 +383,7 @@ impl TaskDetail {
             new_item,
             subtask_input,
             time_input,
+            relative_days_input,
             tz_input: None,
             location_input,
             location_open: false,
@@ -472,6 +490,7 @@ impl TaskDetail {
         self.is_editor_focus(&focused, cx)
             || self.tag_input.focus_handle(cx) == focused
             || self.time_input.focus_handle(cx) == focused
+            || self.relative_days_input.focus_handle(cx) == focused
             || self.tz_input.as_ref().is_some_and(|i| i.focus_handle(cx) == focused)
             || self.link_search.as_ref().is_some_and(|i| i.focus_handle(cx) == focused)
             || self.list_search.as_ref().is_some_and(|i| i.focus_handle(cx) == focused)

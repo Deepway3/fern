@@ -443,6 +443,19 @@ pub fn range_label_with(
     }
 }
 
+/// Relative Do Date entry. Sundays selected by this shortcut become the preceding
+/// Saturday; normal calendar picks and all other dates retain their original semantics.
+pub fn relative_days_date(today: NaiveDate, text: &str) -> Option<NaiveDate> {
+    let text = text.trim();
+    if text.is_empty() || !text.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let count: u32 = text.parse().ok()?;
+    let date = today.checked_add_days(chrono::Days::new(u64::from(count)))?;
+    let date = if date.weekday() == chrono::Weekday::Sun { date.pred_opt()? } else { date };
+    (1..=9999).contains(&date.year()).then_some(date)
+}
+
 /// The quick picks above the calendar: today, tomorrow, next week, next month.
 pub fn quick_dates(today: NaiveDate, cx: &gpui::App) -> [NaiveDate; 4] {
     quick_dates_with(today, calendar::week_start(cx))
@@ -918,4 +931,21 @@ mod tests {
         assert_eq!(draft.horizon, None);
         assert_eq!(draft.tab, DueTab::Duration);
     }
+    #[test]
+    fn custom_relative_do_date_moves_only_sunday_back_one_day() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 23).unwrap();
+        assert_eq!(relative_days_date(today, "37"), NaiveDate::from_ymd_opt(2027, 1, 29));
+        assert_eq!(relative_days_date(today, "39"), NaiveDate::from_ymd_opt(2027, 1, 30));
+        assert_eq!(relative_days_date(today, "40"), NaiveDate::from_ymd_opt(2027, 2, 1));
+        assert_eq!(relative_days_date(today, "0"), Some(today));
+        let sunday = NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
+        assert_eq!(relative_days_date(sunday, "0"), sunday.pred_opt());
+        for invalid in ["", "-1", "3.5", "abc", "+2", "4294967295"] {
+            assert_eq!(relative_days_date(today, invalid), None, "{invalid}");
+        }
+        let mut draft = DueDraft::default();
+        draft.pick_date(sunday);
+        assert_eq!(draft.date, Some(sunday), "manual Sundays stay selectable");
+    }
+
 }

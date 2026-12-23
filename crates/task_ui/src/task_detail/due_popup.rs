@@ -128,7 +128,10 @@ impl TaskDetail {
                 .hover(|s| s.bg(theme.colors().element_hover))
                 .tooltip(Tooltip::text(tip))
                 .child(Icon::new(icon).size(IconSize::XLarge))
-                .on_click(cx.listener(move |this, _, _, cx| this.update_draft(cx, |d| d.pick_date(date))))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.relative_days_input.update(cx, |input, cx| input.set_text("", cx));
+                    this.update_draft(cx, |d| d.pick_date(date));
+                }))
         };
 
         let duration = draft.tab == DueTab::Duration;
@@ -161,6 +164,9 @@ impl TaskDetail {
         let entity_pick = cx.entity();
         let weeks = desktop_common::month_calendar::render_month_grid(&grid_cfg, cx, move |date, _, cx| {
             entity_pick.update(cx, |this, cx| {
+                if !duration {
+                    this.relative_days_input.update(cx, |input, cx| input.set_text("", cx));
+                }
                 this.update_draft(cx, |d| {
                     if duration {
                         d.pick_range_date(date)
@@ -675,6 +681,32 @@ impl TaskDetail {
             ))
             .child(v_flex().gap_0p5().children(weeks))
             .into_any_element();
+        // Keep the relative shortcut next to the calendar, not in the Deadline/Repeat menus.
+        let relative_text = self.relative_days_input.read(cx).text();
+        let relative_valid = draft.tab != DueTab::Date || relative_text.trim().is_empty()
+            || due_picker::relative_days_date(today, relative_text).is_some();
+        let (prefix, suffix) = strings.in_days.split_once("{n}").unwrap_or(("In ", " days"));
+        let mut prefix_chars = prefix.trim().chars();
+        let prefix = prefix_chars.next().map(|first| format!("{}{}", first.to_uppercase(), prefix_chars.as_str())).unwrap_or_default();
+        let relative_row = h_flex()
+            .debug_selector(|| "due-relative-days".into())
+            .h(px(26.))
+            .gap_2()
+            .justify_center()
+            .items_center()
+            .child(Label::new(prefix).size(LabelSize::Small))
+            .child(h_flex()
+                .debug_selector(|| "due-relative-days-input".into())
+                .w(px(60.))
+                .h(px(24.))
+                .px_1p5()
+                .rounded(px(5.))
+                .border_1()
+                .border_color(if relative_valid { theme.colors().border } else { theme.status().error })
+                .bg(theme.colors().background)
+                .text_size(px(12.))
+                .child(self.relative_days_input.clone()))
+            .child(Label::new(suffix.trim()).size(LabelSize::Small));
         let content = v_flex()
             .flex_none()
             .gap_2()
@@ -707,6 +739,7 @@ impl TaskDetail {
                     .child(quick_row)
                     .when_some(horizon_row, |el, row| el.child(row))
                     .child(calendar_block)
+                    .child(relative_row)
                     .child(Divider::horizontal())
                     .child(row("due-time-row", IconName::Clock, time_label, draft.time.is_some(), DueMenu::Time, cx))
                     .children(time_menu)
@@ -787,7 +820,8 @@ impl TaskDetail {
                     .pt_1()
                     .child(button("due-clear", strings.clear, false).on_click(cx.listener(|this, _, window, cx| this.clear_due(window, cx))))
                     .child(button("due-ok", strings.ok, true).debug_selector(|| "due-popup-ok".into())
-                        .on_click(cx.listener(|this, _, window, cx| this.apply_due(window, cx)))),
+                        .when(!relative_valid, |el| el.opacity(0.5))
+                        .when(relative_valid, |el| el.on_click(cx.listener(|this, _, window, cx| this.apply_due(window, cx))))),
             )
             .into_any_element()
     }

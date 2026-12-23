@@ -1456,3 +1456,62 @@ fn custom_checklist_add_first_and_stable_completion_groups(cx: &mut TestAppConte
     assert!(ys.windows(2).all(|pair| pair[0] < pair[1]));
     assert_eq!(store.checklist(task_id).unwrap().iter().map(|item| item.id).collect::<Vec<_>>(), saved_order);
 }
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn custom_relative_do_date_updates_calendar_and_waits_for_ok(cx: &mut TestAppContext) {
+    let store = Rc::new(Store::open_in_memory().unwrap());
+    let task = store.add_task("Relative date").unwrap();
+    let today = Local::now().date_naive();
+    let deadline = today + chrono::Duration::days(100);
+    store.set_deadline(task.id, Some(deadline)).unwrap();
+    let task = store.task(task.id).unwrap().unwrap();
+    let id = task.id;
+    cx.update(|cx| {
+        theme::init(cx);
+        cx.set_global(CurrentLocale(i18n::Locale::En));
+        assert!(crate::keymap::load_default(&assets::Assets, cx).unwrap().is_empty());
+    });
+    let (detail, cx) = cx.add_window_view(|window, cx| {
+        let mut detail = TaskDetail::new(store.clone(), window, cx);
+        detail.show(Some(task), cx);
+        detail.open_popup_from_ui(Popup::Due, window, cx);
+        detail
+    });
+    cx.simulate_resize(gpui::size(px(950.), px(850.)));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("due-relative-days-input").is_some());
+    cx.update(|window, cx| detail.update(cx, |detail, cx| {
+        window.focus(&detail.relative_days_input.focus_handle(cx), cx);
+        detail.relative_days_input.update(cx, |input, cx| input.edit("37".to_owned(), 2..2, window, cx));
+    }));
+    cx.run_until_parked();
+    let expected = crate::due_picker::relative_days_date(today, "37").unwrap();
+    cx.update(|_, cx| {
+        let view = detail.read(cx);
+        let draft = view.session.due_draft.as_ref().unwrap();
+        assert_eq!(draft.date, Some(expected));
+        assert_eq!(draft.month, calendar::month_start(expected));
+        assert_eq!(draft.deadline, Some(deadline));
+        assert_eq!(view.relative_days_input.read(cx).text(), "37");
+    });
+    assert_eq!(store.task(id).unwrap().unwrap().due_date, None);
+
+    // Invalid text must not import a stale calculated date.
+    cx.update(|window, cx| detail.update(cx, |detail, cx| {
+        detail.relative_days_input.update(cx, |input, cx| input.edit("bad".to_owned(), 3..3, window, cx));
+    }));
+    cx.run_until_parked();
+    cx.update(|window, cx| detail.update(cx, |detail, cx| {
+        detail.apply_due(window, cx);
+        assert!(detail.has_popup());
+        detail.relative_days_input.update(cx, |input, cx| input.edit("37".to_owned(), 2..2, window, cx));
+    }));
+    cx.run_until_parked();
+    let ok = cx.debug_bounds("due-popup-ok").expect("OK button is visible").center();
+    cx.simulate_click(ok, gpui::Modifiers::default());
+    cx.run_until_parked();
+    let saved = store.task(id).unwrap().unwrap();
+    assert_eq!(saved.due_date, Some(expected));
+    assert_eq!(saved.deadline, Some(deadline));
+}

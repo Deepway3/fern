@@ -442,7 +442,7 @@ fn sticky_tag_picker_submits_in_its_own_window_and_closes_on_real_resize(cx: &mu
     let popup = cx.update(|_, cx| note.read(cx).detail_popup.unwrap());
     let mut popup_cx = gpui::VisualTestContext::from_window(popup.into(), cx);
     popup_cx.update(|window, cx| {
-        let (_, [tags, _]) = note.read(cx).detail.read(cx).sticky_popup_inputs(cx);
+        let (_, [tags, _, _]) = note.read(cx).detail.read(cx).sticky_popup_inputs(cx);
         assert_eq!(tags.read(cx).text(), "sticky tag", "resizing must retain the input entity and its draft");
         assert!(tags.focus_handle(cx).is_focused(window), "resizing must preserve keyboard focus");
         assert_eq!(cx.windows().len(), 2);

@@ -7,6 +7,8 @@ on:
       - 'crates/core/src/store/checklists.rs'
       - 'crates/core/src/store.rs'
       - 'crates/desktop_common/src/undo.rs'
+      - 'crates/task_ui/src/due_picker.rs'
+      - 'crates/sticky_ui/src/sticky_note/**'
       - 'crates/task_ui/src/task_detail.rs'
       - 'crates/task_ui/src/task_detail/**'
       - 'crates/todo_ui/src/todo_view.rs'
@@ -37,5 +39,7 @@ jobs:
         run: cargo test --locked -p desktop_common --lib undo::tests
       - name: Focused UI regression tests
         run: cargo test --locked -p todo_ui --lib custom_undo
+      - name: Relative date picker tests
+        run: cargo test --locked -p task_ui --lib custom_relative_do_date
       - name: Check existing shared detail consumer
-        run: cargo check --locked -p horizons_ui
+        run: cargo check --locked -p horizons_ui -p sticky_ui

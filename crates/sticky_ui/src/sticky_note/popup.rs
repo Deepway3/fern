@@ -360,9 +360,9 @@ impl DetailPopup {
         let detail = self.detail.clone();
         let anchor = self.anchor;
         let return_focus = self.return_focus.clone();
-        let (input, [tags, time]) = detail.read(cx).sticky_popup_inputs(cx);
+        let (input, [tags, time, relative]) = detail.read(cx).sticky_popup_inputs(cx);
         let focused = window.focused(cx).filter(|focus| {
-            input.as_ref() == Some(focus) || *focus == tags.focus_handle(cx) || *focus == time.focus_handle(cx)
+            input.as_ref() == Some(focus) || *focus == tags.focus_handle(cx) || *focus == time.focus_handle(cx) || *focus == relative.focus_handle(cx)
         });
         self.replacing = true;
         cx.defer(move |cx| {
