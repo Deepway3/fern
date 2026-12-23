@@ -1018,7 +1018,7 @@ impl TaskDetail {
         cx: &mut Context<Self>,
         write: impl FnOnce(&Store, Id) -> anyhow::Result<Option<crate::undo::UndoAction>>,
     ) {
-        if self.session.draft.is_some() || self.is_read_only() { return; }
+        if self.session.draft.is_some() { return; }
         self.flush_pending_text_edits(cx);
         let Some(id) = self.task_id() else { return };
         match write(&self.session.store, id) {

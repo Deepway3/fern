@@ -240,6 +240,7 @@ impl TaskDetail {
                     .start_slot(Icon::new(IconName::Trash).color(Color::Error))
                     .child(Label::new(strings.delete).color(Color::Error))
                     .on_click(cx.listener(|this, _, _, cx| {
+                        if this.is_read_only() { return; }
                         let title = this.session.task.as_ref().map(|t| t.title.clone()).unwrap_or_default();
                         let label = i18n::t(cx).undo_deleted.replace("{title}", &title);
                         this.close_popup(cx);

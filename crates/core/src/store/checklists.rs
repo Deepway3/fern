@@ -11,6 +11,7 @@ use super::{Store, now_ms, parse_uuid};
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct ChecklistUndoRow {
     id: String,
+    rowid: i64,
     task_id: String,
     title: String,
     sort_order: i64,
@@ -30,10 +31,10 @@ impl Store {
     fn checklist_undo_row(&self, id: Id) -> Result<Option<ChecklistUndoRow>> {
         let id = id.to_string();
         let row: Option<ChecklistUndoRow> = self.conn.query_row(
-            "SELECT task_id, title, sort_order, completed_at, created_at FROM checklist_items WHERE id = ?1",
+            "SELECT rowid, task_id, title, sort_order, completed_at, created_at FROM checklist_items WHERE id = ?1",
             [&id], |r| Ok(ChecklistUndoRow {
-                id: id.clone(), task_id: r.get(0)?, title: r.get(1)?,
-                sort_order: r.get(2)?, completed_at: r.get(3)?, created_at: r.get(4)?,
+                id: id.clone(), rowid: r.get(0)?, task_id: r.get(1)?, title: r.get(2)?,
+                sort_order: r.get(3)?, completed_at: r.get(4)?, created_at: r.get(5)?,
                 mappings: Vec::new(),
             }),
         ).optional()?;
@@ -74,14 +75,18 @@ impl Store {
                 }
             }
             for change in changes {
-                let target = if redo { &change.after } else { &change.before };
+                let (expected, target) = if redo { (&change.before, &change.after) } else { (&change.after, &change.before) };
                 if let Some(row) = target {
-                    self.conn.execute(
-                        "INSERT INTO checklist_items (id, task_id, title, sort_order, completed_at, created_at)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-                         ON CONFLICT(id) DO UPDATE SET completed_at = excluded.completed_at",
-                        params![row.id, row.task_id, row.title, row.sort_order, row.completed_at, row.created_at],
-                    )?;
+                    if expected.is_some() {
+                        self.conn.execute("UPDATE checklist_items SET completed_at = ?2 WHERE id = ?1",
+                            params![row.id, row.completed_at])?;
+                    } else {
+                        self.conn.execute(
+                            "INSERT INTO checklist_items (id, rowid, task_id, title, sort_order, completed_at, created_at)
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                            params![row.id, row.rowid, row.task_id, row.title, row.sort_order, row.completed_at, row.created_at],
+                        )?;
+                    }
                 } else {
                     self.conn.execute("DELETE FROM checklist_items WHERE id = ?1", [change.id.to_string()])?;
                 }

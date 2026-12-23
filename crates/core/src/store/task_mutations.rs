@@ -19,6 +19,7 @@ use super::{DATE_FORMAT, SNOOZE_FORMAT, Store, TIME_FORMAT, now_ms, parse_uuid};
 pub struct TaskUndoState {
     id: Id,
     parent_id: Option<String>,
+    list_id: Option<String>,
     deleted_at: Option<i64>,
     completed_at: Option<i64>,
     wont_do_at: Option<i64>,
@@ -35,12 +36,12 @@ pub struct TaskUndoChange {
 impl Store {
     fn task_undo_state(&self, id: Id) -> Result<Option<TaskUndoState>> {
         Ok(self.conn.query_row(
-            "SELECT parent_id, deleted_at, completed_at, wont_do_at, in_progress_at, snoozed_until FROM tasks WHERE id = ?1",
+            "SELECT parent_id, list_id, deleted_at, completed_at, wont_do_at, in_progress_at, snoozed_until FROM tasks WHERE id = ?1",
             [id.to_string()],
             |row| Ok(TaskUndoState {
-                id, parent_id: row.get(0)?, deleted_at: row.get(1)?,
-                completed_at: row.get(2)?, wont_do_at: row.get(3)?,
-                in_progress_at: row.get(4)?, snoozed_until: row.get(5)?,
+                id, parent_id: row.get(0)?, list_id: row.get(1)?, deleted_at: row.get(2)?,
+                completed_at: row.get(3)?, wont_do_at: row.get(4)?,
+                in_progress_at: row.get(5)?, snoozed_until: row.get(6)?,
             }),
         ).optional()?)
     }
@@ -87,6 +88,28 @@ impl Store {
                 let expected = if redo { &change.before } else { &change.after };
                 anyhow::ensure!(self.task_undo_state(expected.id)?.as_ref() == Some(expected),
                     "This task has changed since the recorded action. Undo/Redo was not applied.");
+            }
+            // A new child was not part of the recorded operation. Do not close or trash
+            // an ancestor while leaving that new child open or outside Trash.
+            let final_states: std::collections::HashMap<_, _> = changes.iter().map(|change| {
+                let target = if redo { &change.after } else { &change.before };
+                (target.id, target)
+            }).collect();
+            for change in changes {
+                let (expected, target) = if redo { (&change.before, &change.after) } else { (&change.after, &change.before) };
+                let closing = (target.completed_at.is_some() || target.wont_do_at.is_some())
+                    && expected.completed_at.is_none() && expected.wont_do_at.is_none();
+                let trashing = target.deleted_at.is_some() && expected.deleted_at.is_none();
+                if closing || trashing {
+                    for id in self.descendants(target.id)? {
+                        if final_states.contains_key(&id) { continue; }
+                        if let Some(child) = self.task_undo_state(id)? {
+                            let closed = child.completed_at.is_some() || child.wont_do_at.is_some();
+                            anyhow::ensure!(child.deleted_at.is_some() || (closing && !trashing && closed),
+                                "The task family has changed. Undo/Redo was not applied.");
+                        }
+                    }
+                }
             }
             // Validate parent changes before writing; an intervening move must not make a cycle.
             for change in changes {

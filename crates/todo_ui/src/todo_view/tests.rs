@@ -4758,10 +4758,12 @@ fn custom_undo_survives_toast_and_covers_batch_and_trash_drop(cx: &mut TestAppCo
     cx.run_until_parked();
     cx.executor().advance_clock(std::time::Duration::from_secs(30));
     cx.run_until_parked();
-    cx.update(|_, cx| view.update(cx, |v, cx| {
+    cx.update(|window, cx| view.update(cx, |v, cx| {
         assert!(v.undo.as_ref().is_some_and(|(_, _, timer)| timer.is_none()));
-        v.apply_undo(cx);
+        window.focus(&v.list_focus, cx);
     }));
+    cx.simulate_keystrokes("secondary-z");
+    cx.run_until_parked();
     assert!(!store.task(a.id).unwrap().unwrap().is_deleted());
     cx.update(|_, cx| view.update(cx, |v, cx| {
         v.multi_selected.extend([a.id, b.id]);

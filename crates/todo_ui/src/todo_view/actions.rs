@@ -530,12 +530,12 @@ impl TodoView {
                 }
             }))
             .on_action(cx.listener(|this, _: &crate::actions::Undo, window, cx| {
-                if !this.blocks_task_list_shortcuts(window, cx) {
+                if !this.is_editing_text(window, cx) {
                     this.apply_undo(cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &crate::actions::Redo, window, cx| {
-                if !this.blocks_task_list_shortcuts(window, cx) {
+                if !this.is_editing_text(window, cx) {
                     this.apply_redo(cx);
                 }
             }))

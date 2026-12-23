@@ -365,7 +365,11 @@ pub fn complete_many(store: &Store, ids: &[Id], completed: bool) -> Result<Optio
     }
     store.task_undo_transaction(|| {
         let mut actions = Vec::new();
+        // A selected ancestor already closes its descendants. Do not separately
+        // advance a recurring child and then close its new occurrence again.
+        let selected: std::collections::HashSet<_> = ids.iter().copied().collect();
         for &id in ids {
+            if store.ancestors(id)?.iter().any(|parent| selected.contains(parent)) { continue; }
             let Some(task) = store.task(id)? else { continue };
             if !task.is_completed() && !task.is_deleted() {
                 actions.push(complete(store, &task)?);
@@ -883,6 +887,18 @@ mod tests {
         let redone = toggle.redo(&store).unwrap().unwrap();
         store.set_checklist_item_title(b.id, "Changed elsewhere").unwrap();
         assert!(redone.apply(&store).is_err());
+    }
+
+    #[test]
+    fn custom_undo_redo_rejects_new_child_instead_of_closing_parent_over_open_child() {
+        let store = Store::open_in_memory().unwrap();
+        let parent = store.add_task("Parent").unwrap();
+        let action = complete(&store, &parent).unwrap();
+        action.apply(&store).unwrap();
+        let child = store.add_subtask(parent.id, "Added after Undo").unwrap();
+        assert!(action.redo(&store).is_err());
+        assert!(!store.task(parent.id).unwrap().unwrap().is_completed());
+        assert!(!store.task(child.id).unwrap().unwrap().is_completed());
     }
 
 }
