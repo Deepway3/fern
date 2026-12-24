@@ -14,21 +14,22 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, DestroyIcon, DestroyMenu,
-    GetCursorPos, GetSystemMetrics, HICON, HWND_NOTOPMOST, HWND_TOPMOST, IDI_APPLICATION,
-    IsIconic, IsWindowVisible, LR_DEFAULTCOLOR, LoadIconW, MF_CHECKED, MF_POPUP, MF_SEPARATOR,
-    MF_STRING, MF_UNCHECKED, PostMessageW, RegisterWindowMessageW, SIZE_MINIMIZED, SM_CXSMICON,
-    SM_CYSMICON, SW_HIDE, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    GetCursorPos, GetSystemMetrics, HICON, HWND_NOTOPMOST, HWND_TOPMOST, ICON_BIG, ICON_SMALL,
+    IDI_APPLICATION, IMAGE_ICON, IsIconic, IsWindowVisible, LR_DEFAULTCOLOR, LR_SHARED, LoadIconW,
+    LoadImageW, MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, PostMessageW,
+    RegisterWindowMessageW, SIZE_MINIMIZED, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON,
+    SW_HIDE, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW,
     SetForegroundWindow, SetWindowPos, ShowWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
     TrackPopupMenu, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_LBUTTONUP, WM_NCDESTROY, WM_NULL,
-    WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SIZE,
+    WM_RBUTTONUP, WM_SETICON, WM_SETTINGCHANGE, WM_SIZE,
 };
 use windows::core::{PCWSTR, w};
 
 use super::{TrayAction, TrayLabels, TrayPrefs};
 use crate::i18n;
 
-static TRAY_MONO_DARK_PNG: &[u8] = include_bytes!("../../../../assets/icon/tray-monochrome-dark.png");
-static TRAY_MONO_LIGHT_PNG: &[u8] = include_bytes!("../../../../assets/icon/tray-monochrome-light.png");
+static TRAY_MONO_DARK_PNG: &[u8] = include_bytes!("../../../../assets/icon/fern-custom-tray-dark.png");
+static TRAY_MONO_LIGHT_PNG: &[u8] = include_bytes!("../../../../assets/icon/fern-custom-tray-light.png");
 
 const SUBCLASS_ID: usize = 0xFE7B;
 const TRAY_INPUT: u32 = WM_APP + 1;
@@ -197,6 +198,7 @@ pub(super) fn init(window: &Window, prefs: TrayPrefs, labels: TrayLabels) {
     let Some(hwnd) = desktop_common::win32::hwnd_from_window(window) else {
         return;
     };
+    set_main_window_icons(hwnd);
     if !unsafe { SetWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID, 0) }.as_bool() {
         desktop_common::logging::log_error("tray", "failed to install the notification area handler");
         return;
@@ -223,6 +225,45 @@ pub(super) fn init(window: &Window, prefs: TrayPrefs, labels: TrayLabels) {
         taskbar_created: unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) },
         activate_instance: crate::single_instance::activate_message(),
     }));
+}
+
+// Explorer's EXE icon and the HWND's icon are separate. Explicitly attach both
+// sizes to the running window; LR_SHARED keeps the handles valid for its lifetime.
+fn set_main_window_icons(hwnd: HWND) {
+    let Ok(module) = (unsafe { GetModuleHandleW(None) }) else {
+        return;
+    };
+    for (kind, cx, cy) in [
+        (ICON_BIG, SM_CXICON, SM_CYICON),
+        (ICON_SMALL, SM_CXSMICON, SM_CYSMICON),
+    ] {
+        let handle = unsafe {
+            LoadImageW(
+                Some(HINSTANCE(module.0)),
+                PCWSTR(std::ptr::without_provenance(1)),
+                IMAGE_ICON,
+                GetSystemMetrics(cx),
+                GetSystemMetrics(cy),
+                LR_DEFAULTCOLOR | LR_SHARED,
+            )
+        };
+        match handle {
+            Ok(icon) => {
+                let _ = unsafe {
+                    SendMessageW(
+                        hwnd,
+                        WM_SETICON,
+                        Some(WPARAM(kind as usize)),
+                        Some(LPARAM(icon.0 as isize)),
+                    )
+                };
+            }
+            Err(err) => desktop_common::logging::log_error(
+                "window",
+                format!("failed to load the custom window icon: {err}"),
+            ),
+        }
+    }
 }
 
 fn system_uses_light_taskbar() -> bool {
