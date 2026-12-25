@@ -377,7 +377,7 @@ fn main() -> Result<()> {
         updater::init(store.clone(), cx);
         subscriptions::init(store.clone(), cx);
 
-        let window_bounds = desktop_common::window_state::initial_window_bounds(&store, cx);
+        let (window_bounds, display_id) = desktop_common::window_state::initial_window_placement(&store, cx);
         let (titlebar, decorations) = title_bar::window_options();
         let store_for_hotkeys = store.clone();
         let store_for_tray = store.clone();
@@ -388,6 +388,7 @@ fn main() -> Result<()> {
         let main_window = cx.open_window(
             WindowOptions {
                 window_bounds: Some(window_bounds),
+                display_id,
                 titlebar: Some(titlebar),
                 window_decorations: Some(decorations),
                 // macOS: the app moves the window from its own title bar.

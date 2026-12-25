@@ -456,7 +456,7 @@ impl AppView {
             statistics_open: false,
             nav_hovered: None,
             _modal_escape_sub,
-            last_window_state: (!window.is_fullscreen()).then(|| desktop_common::window_state::capture(window)),
+            last_window_state: (!window.is_fullscreen()).then(|| desktop_common::window_state::capture(window, cx)),
             window_bounds_save_task: None,
             #[cfg(test)]
             minimized_count: 0,
@@ -464,6 +464,12 @@ impl AppView {
         cx.observe_window_bounds(window, |this, window, cx| {
             this.schedule_save_window_state(window, cx);
             this.title_bar.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+        // Moving between displays can update the monitor after the bounds
+        // callback has run. Persist the final display as well as geometry.
+        cx.observe_window_display(window, |this, window, cx| {
+            this.schedule_save_window_state(window, cx);
         })
         .detach();
         reminders::start(this.store.clone(), window.window_handle(), cx);
@@ -489,7 +495,7 @@ impl AppView {
         if desktop_common::is_dev_state() || window.is_fullscreen() {
             return;
         }
-        let state = desktop_common::window_state::capture(window);
+        let state = desktop_common::window_state::capture(window, cx);
         self.last_window_state = Some(state.clone());
         let store = self.store.clone();
         self.window_bounds_save_task = Some(cx.spawn(async move |_, cx| {

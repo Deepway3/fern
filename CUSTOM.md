@@ -35,6 +35,8 @@ Current custom base: upstream v0.4.2 (`81f71bf8b23d2d27d3ba40ffa9db3600117af820`
 
 | F20 | Date tab: enter a number of days from today under the calendar. A calculated Sunday becomes the previous Saturday, while manual Sunday picks, Deadline and other date routes remain unchanged. The date is saved only by OK. The field contains the actual signed day offset of the selected date as normal editable text, without taking focus automatically. An empty date leaves it empty. |
 
+| F21 | Restore the main window on its last monitor (including maximized state), using a stable display identity stored per local profile. Older geometry-only records are supported; disconnected monitors fall back to the primary screen. |
+
 F08 (calendar performance) and F09 (general list drag-and-drop) are deferred by the owner.
 
 ## Build and installation

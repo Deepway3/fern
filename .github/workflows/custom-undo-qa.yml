@@ -7,6 +7,9 @@ on:
       - 'crates/core/src/store/checklists.rs'
       - 'crates/core/src/store.rs'
       - 'crates/desktop_common/src/undo.rs'
+      - 'crates/desktop_common/src/window_state.rs'
+      - 'apps/desktop/src/main.rs'
+      - 'apps/desktop/src/app_view.rs'
       - 'crates/task_ui/src/due_picker.rs'
       - 'crates/sticky_ui/src/sticky_note/**'
       - 'crates/task_ui/src/task_detail.rs'
@@ -37,6 +40,10 @@ jobs:
           cache-on-failure: true
       - name: Undo core and recurrence tests
         run: cargo test --locked -p desktop_common --lib undo::tests
+      - name: Window placement regression tests
+        run: cargo test --locked -p desktop_common --lib window_state::tests
+      - name: Check desktop window integration
+        run: cargo check --locked -p fern_desktop
       - name: Focused UI regression tests
         run: cargo test --locked -p todo_ui --lib custom_undo
       - name: Relative date picker tests
